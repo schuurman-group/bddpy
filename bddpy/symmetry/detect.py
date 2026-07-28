@@ -623,6 +623,72 @@ def frame_from_axes(group, axes, origin=None):
     )
 
 
+def frame_for_group(group, coords, numbers, tol=None):
+    """
+    Build a symmetry frame for a specific requested point group.
+
+    Used when the user pins the group rather than accepting the detected one,
+    most often to treat a molecule in a lower symmetry than it actually has.
+
+    Requesting a subgroup is not simply a matter of relabelling: the operation
+    names are frame-dependent, so the detected orientation is generally not a
+    valid setting for the subgroup. A C2v molecule detected with its mirrors as
+    ``sx`` and ``sy`` has no ``sz``, which is the operation Cs is defined by,
+    so the axes must be permuted until one of the mirrors becomes ``sz``.
+
+    Parameters
+    ----------
+    group : str
+        Requested point group. Non-abelian groups are reduced to their largest
+        abelian subgroup.
+    coords : array_like, shape (natm, 3)
+    numbers : array_like of int, shape (natm,)
+    tol : float, optional
+
+    Returns
+    -------
+    SymmetryFrame
+
+    Raises
+    ------
+    ValueError
+        If the requested group is not a subgroup of the molecule's actual
+        symmetry, in which case honouring the request would mean claiming
+        operations that do not hold.
+    """
+    requested = _ir.abelian_subgroup(group)
+    detected = detect(coords, numbers, tol)
+
+    if requested == detected.group:
+        return detected
+
+    coords = np.asarray(coords, dtype=float).reshape(-1, 3)
+    numbers = np.asarray(numbers, dtype=int).reshape(-1)
+    geom_tol = _geometry_tolerance(len(coords), tol)
+
+    centred = coords - detected.origin
+    classes = _atom_classes(numbers)
+    required = set(_ir.OPERATOR_TABLE[requested])
+
+    for permutation in _AXIS_PERMUTATIONS:
+        axes = _right_handed(detected.axes[permutation])
+        found = set(_verify_operations(centred @ axes.T, classes, geom_tol))
+        if required <= found:
+            return SymmetryFrame(
+                group=requested,
+                origin=detected.origin,
+                axes=axes,
+                operations=_ir.OPERATOR_TABLE[requested],
+                detected_group=detected.group,
+                source='user',
+            )
+
+    raise ValueError(
+        f'point group {group} was requested, but it is not a subgroup of '
+        f'{detected.group}, which is the symmetry of this geometry; no '
+        f'orientation exists in which all of its operations hold')
+
+
 def verify_frame(frame, coords, numbers, tol=None):
     """
     Check that every operation of a frame's group really does hold for a

@@ -42,6 +42,23 @@ AU2WN = 219474.63068
 #: Speed of light in atomic units
 C_AU = 137.0359991
 
+#: Scaling factor relating mass-weighted Cartesian displacements to
+#: dimensionless normal coordinates, for frequencies in eV and masses in u.
+#:
+#: BDD writes this as a bare literal in ``ioqc/ioqc.f90`` (``nm2xmat``), where
+#: the normal mode transformation matrices are scaled by
+#: ``NM_SCALE * sqrt(freq * mass)``.
+#:
+#: Its value is ``ANG2BOHR * sqrt(MU2ME / EH2EV)`` = 15.4670, the Angstrom
+#: factor entering because the Cartesian side of the transformation is in
+#: Angstrom while the atomic-unit relation between a dimensionless normal
+#: coordinate and a mass-weighted displacement is in Bohr. The literal BDD
+#: uses agrees only to four significant figures, presumably from an older
+#: Bohr/Angstrom conversion, and is reproduced verbatim rather than recomputed
+#: so that BDDpy results match BDD's exactly. Recomputing it shifts normal
+#: coordinates by ~2e-4 relative and must be a separate, re-validated change.
+NM_SCALE = 15.4644
+
 
 # ---------------------------------------------------------------------------
 # Atomic data

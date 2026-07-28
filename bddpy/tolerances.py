@@ -82,6 +82,13 @@ class Thresholds:
     BDD ``kdc/nmeqmod.f90`` (``get_indices_1mode``, ``get_indices_2modes``).
     """
 
+    inertia_zero: float = 1e-10
+    """
+    Threshold below which a moment of inertia counts as zero, used to decide
+    whether a molecule is linear and hence whether it has ``3N-5`` or ``3N-6``
+    vibrational modes. BDD ``ioqc/ioqc.f90`` (``getnmodes``).
+    """
+
     # -- transformations ----------------------------------------------------
 
     orthogonality: float = 1e-6
