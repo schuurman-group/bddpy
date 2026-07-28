@@ -40,6 +40,7 @@ from bddpy import hessian
 from bddpy import io
 from bddpy import operators
 from bddpy import analysis
+from bddpy import transform
 from bddpy.fitting import fit
 from bddpy.config import KdcConfig
 from bddpy.data import DiabaticData
@@ -53,6 +54,7 @@ __all__ = [
     'io',
     'operators',
     'analysis',
+    'transform',
     'fitting',
     'fit',
     'KdcConfig',

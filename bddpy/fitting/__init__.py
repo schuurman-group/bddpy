@@ -16,6 +16,7 @@ from bddpy.fitting import indices as _indices
 from bddpy.fitting import masks as _masks
 from bddpy.fitting import normaleq
 from bddpy.model import VibronicModel
+from bddpy import transform as _transform
 
 __all__ = ['fit', 'fit_one_mode', 'fit_two_mode', 'indices', 'masks',
            'normaleq']
@@ -50,6 +51,23 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
 
     q0 = np.asarray(config.q0_energies, dtype=float)
     q0_off = np.zeros((nsta, nsta))
+
+    # Pre-fit transformations, in the order BDD applies them. Each assumes the
+    # previous has run: a transformation rotates the shifted potentials, and
+    # block diagonalisation operates on the already-transformed ones.
+    if config.shifts is not None:
+        _transform.apply_shifts(data, config.shifts)
+
+    if config.transformation is not None:
+        q0, q0_off = _transform.apply_transformation(
+            data, config.transformation, q0)
+
+    blockdiag_transformations = None
+    blockdiag_breakdowns = []
+    if config.blocks is not None:
+        blockdiag_transformations, blockdiag_breakdowns = \
+            _transform.block_diagonalise(
+                data, config.blocks, algorithm=config.blockdiag_algorithm)
 
     one_mode, two_mode, unused = _indices.classify(data.qvec)
 
@@ -127,6 +145,8 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
         model, data, one_mode, two_mode, q0[0])
     model.rank_deficient = rank_deficient
     model.unused_points = unused
+    model.blockdiag_transformations = blockdiag_transformations
+    model.blockdiag_breakdowns = blockdiag_breakdowns
 
     return model
 

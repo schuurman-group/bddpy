@@ -83,3 +83,22 @@ appears as `E4` in its definition and `|3><3|` in its operator term.
 
 Regenerate by appending `$opfile = multiqd` (and optionally `$opstates`) to
 `kdc_c2v.inp` and re-running `kdc.x`.
+
+### Phase 5 decks: `kdc_shifts`, `kdc_transform`, `kdc_transform_eps`, `kdc_bd_invsqrt`, `kdc_bd_svd`
+
+All C2v, all built on `aoforce_c2v.out` and the same `files.set`.
+
+`kdc_transform` rotates states 6 and 7, which are 3.5e-4 eV apart. The
+resulting off-diagonal zeroth-order constants fall below the 5e-4 eV print
+threshold, so they are never written — which is what allows an MCTDH reference
+to exist at all.
+
+`kdc_transform_eps` rotates states 2 and 3, which are 0.73 eV apart, giving
+constants of ~0.36 eV that *are* written. Its reference is a **MultiQD** file
+because **BDD crashes** producing the MCTDH equivalent: the write statement at
+`opermod.f90:398` pairs an eight-item output list with the format
+`2(a,i0),a,2(a,i0)`, which expects the sixth item to be a character where it is
+the integer `s2`, and ifx aborts with "format/variable-type mismatch".
+
+The two block diagonalisation decks use the same grouping,
+`{1}, {2,3,4,5}, {6,7}`, and differ only in algorithm.

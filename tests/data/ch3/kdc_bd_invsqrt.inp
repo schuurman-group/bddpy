@@ -1,0 +1,28 @@
+$freqfile = aoforce_c2v.out
+
+$bdfiles = files.set
+
+$q0_ener
+ -39.669511     1
+ -39.435004     2
+ -39.408268     3
+ -39.408078     4
+ -39.387560     5
+ -39.362857     6
+ -39.362844     7
+$end
+
+$point_group = c2v
+
+$state_sym
+  B1  1
+  A1  2
+  B2  3
+  A1  4
+  A1  5
+  A1  6
+  B2  7
+ $end
+
+$blockdiag = {1}, {2, 3, 4, 5}, {6, 7}
+$blockdiag_algorithm = invsqrt

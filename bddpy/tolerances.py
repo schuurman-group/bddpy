@@ -98,6 +98,22 @@ class Thresholds:
     Exceeding it is an error. BDD ``kdc/transform.f90:87``.
     """
 
+    blockdiag_singular: float = 1e-8
+    """
+    A diagonal block of the eigenvector matrix whose smallest singular value
+    falls below this is reported as a breakdown of the block diagonalisation.
+
+    A singular block means the electronic states cannot be assigned to the
+    requested groups at that geometry: some state has essentially no character
+    in the block it was put in. Both algorithms still return a transformation,
+    but it is far from the identity and the Cederbaum-Schirmer-Meyer
+    minimum-distance property no longer holds, so the result is not meaningful.
+
+    BDD does not check for this. Its ``invsqrt`` route then inverts a vanishing
+    eigenvalue and produces garbage, which is why its documentation calls the
+    SVD route more robust.
+    """
+
     # -- fit diagnostics ----------------------------------------------------
 
     symmetry_violation: float = 1e-4

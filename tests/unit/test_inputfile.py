@@ -156,7 +156,7 @@ def test_defaults(tmp_path):
     config = inputfile.read(_write(tmp_path, BASE))
     assert config.order == 6
     assert config.operator_format == 'mctdh'
-    assert config.blockdiag_algorithm == 'invsqrt'
+    assert config.blockdiag_algorithm == 'svd'
     assert config.weight is None
     assert config.reexpand is None
     assert config.blocks is None
@@ -164,12 +164,14 @@ def test_defaults(tmp_path):
     assert config.operator_states is None
 
 
-def test_blockdiag_default_is_invsqrt_not_svd(tmp_path):
+def test_blockdiag_defaults_to_svd(tmp_path):
     """
-    docs/kdc.md claims svd is the default, but kdc.f90 initialises
-    iblockdiag_alg to 1, which is invsqrt. The code is authoritative.
+    BDD's code defaults to invsqrt while its documentation claims svd. BDDpy
+    follows the documentation, because the two forms are equivalent only in
+    exact arithmetic and the inverse-square-root one fails wherever a diagonal
+    block of the eigenvector matrix is singular.
     """
-    assert inputfile.read(_write(tmp_path, BASE)).blockdiag_algorithm == 'invsqrt'
+    assert inputfile.read(_write(tmp_path, BASE)).blockdiag_algorithm == 'svd'
 
 
 def test_shifts_are_symmetrised(tmp_path):

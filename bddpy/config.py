@@ -15,13 +15,16 @@ import numpy as np
 #: Operator file formats.
 OPERATOR_FORMATS = ('mctdh', 'multiqd')
 
-#: Block diagonalisation algorithms, in BDD's ``iblockdiag_alg`` order.
+#: Block diagonalisation algorithms.
 #:
-#: Note that the default is ``invsqrt``, not ``svd``. BDD's ``kdc.f90`` sets
-#: ``iblockdiag_alg = 1`` (invsqrt) as the default, whereas ``docs/kdc.md``
-#: states that ``svd`` is the default. The code is authoritative here and
-#: BDDpy follows it; the documentation is wrong.
-BLOCKDIAG_ALGORITHMS = ('invsqrt', 'svd')
+#: BDDpy defaults to ``svd``. BDD's code defaults to ``invsqrt`` while its
+#: documentation claims ``svd``; the documentation has the better of the
+#: argument. The two are equivalent in exact arithmetic, but the
+#: inverse-square-root form has to invert the singular values of the
+#: block-diagonal part of the eigenvector matrix, so it fails wherever a
+#: diagonal block is singular. On the ch3 test case the two agree at 433 of
+#: 464 geometries and disagree at the 31 where a block is near singular.
+BLOCKDIAG_ALGORITHMS = ('svd', 'invsqrt')
 
 
 class ConfigError(ValueError):
@@ -104,7 +107,7 @@ class KdcConfig:
     transformation: object = None
     reexpand: object = None
     blocks: object = None
-    blockdiag_algorithm: str = 'invsqrt'
+    blockdiag_algorithm: str = 'svd'
     weight: object = None
 
     dipole_labels: list = dataclasses.field(default_factory=list)
