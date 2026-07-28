@@ -2,6 +2,34 @@
 
 Reference data for the regression suite.
 
+## Regenerating references: building the Fortran first
+
+Every `.ref` file here came from running the Fortran `kdc.x`. If you need to
+regenerate one, note that BDD does not build out of the box against oneAPI MKL:
+
+    source /opt/intel/oneapi/setvars.sh
+    FC=ifx ./install_BDD          # fails: "Could NOT find BLAS"
+
+CMake's `FindBLAS` cannot locate MKL for a Fortran-only project. Its MKL branch
+relies on a link probe that is skipped when only Fortran is enabled, so the
+search fails even with `MKLROOT` exported and `BLA_VENDOR` set (both
+`Intel10_64lp` and `Intel10_64lp_seq` were tried). MKL itself is fine — `ifx
+-qmkl` links by hand.
+
+The fix is to build the MKL link line directly rather than searching for it,
+using the *sequential* threading layer so it does not oversubscribe against
+BDD's own OpenMP regions. Either patch `BDD/CMakeLists.txt` to do that when
+`MKLROOT` is set, or pass the libraries on the command line:
+
+    MKL=$MKLROOT/lib
+    FC=ifx cmake -S . -B build \
+      -DBLAS_LIBRARIES="$MKL/libmkl_intel_lp64.so;$MKL/libmkl_sequential.so;$MKL/libmkl_core.so;pthread;m;dl" \
+      -DLAPACK_LIBRARIES="$MKL/libmkl_intel_lp64.so;$MKL/libmkl_sequential.so;$MKL/libmkl_core.so;pthread;m;dl"
+    cmake --build build && cmake --install build --prefix .
+
+None of the existing tests need this: their references are all vendored here.
+It is only needed to produce a *new* reference.
+
 ## `ch3/`
 
 Methyl radical, Turbomole `aoforce` frequency calculation.
