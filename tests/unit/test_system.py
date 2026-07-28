@@ -14,6 +14,7 @@ import pytest
 
 from bddpy import constants
 from bddpy.system import System, count_vibrational_modes
+from tests import legacy_constants
 
 
 DATA = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
@@ -35,7 +36,7 @@ def ch3_legacy():
     constant set uses current CODATA conversions and IUPAC masses, which shift
     the frequencies and normal modes relative to BDD's.
     """
-    with constants.legacy():
+    with legacy_constants.legacy():
         yield System.from_hessian(CH3_AOFORCE, symmetry=False)
 
 
@@ -176,7 +177,7 @@ def test_modes_xyz_matches_the_fortran_byte_for_byte(ch3_legacy, tmp_path):
     are the real irreps and the files no longer match, by design.
     """
     written = tmp_path / 'modes.xyz'
-    with constants.legacy():
+    with legacy_constants.legacy():
         ch3_legacy.write_modes_xyz(str(written))
 
     assert written.read_text() == open(CH3_MODES_REF).read()
@@ -187,7 +188,7 @@ def test_frequencies_match_the_fortran(ch3_legacy):
     for line in open(CH3_MODES_REF):
         if 'cm-1' in line:
             reference.append(float(line.split(',')[-1].split()[0]))
-    with constants.legacy():
+    with legacy_constants.legacy():
         wavenumbers = ch3_legacy.frequencies / constants.active.INVCM2EV
     np.testing.assert_allclose(wavenumbers, reference, atol=1e-8)
 

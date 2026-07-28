@@ -46,7 +46,7 @@ class VibronicModel:
     energies_off : numpy.ndarray, shape (nsta, nsta)
         Off-diagonal zeroth-order constants, in eV. Zero unless a constant
         unitary transformation or a re-expansion introduced them.
-    masks : bddpy.fit.masks.SymmetryMasks or None
+    masks : bddpy.fitting.masks.SymmetryMasks or None
     system : bddpy.system.System or None
     rmsd : float
         Root-mean-square deviation of the fit, in eV.

@@ -10,7 +10,7 @@ implementation.
 import numpy as np
 import pytest
 
-from bddpy.fit import masks
+from bddpy.fitting import masks
 from bddpy.symmetry import irreps as ir
 
 

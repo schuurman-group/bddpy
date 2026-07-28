@@ -153,6 +153,14 @@ class System:
     mode_irreps: object = None
     mode_assignment: object = None
     source: str = ''
+    constants: object = None
+    """
+    The constant set in force when this system was built.
+
+    Recorded rather than read from the global at report time: a system built
+    under one set and described under another would convert frequencies with
+    the wrong factor and misreport which constants produced it.
+    """
     program_mode_labels: object = None
     """
     Symmetry labels as printed by the program that produced the frequencies.
@@ -264,6 +272,7 @@ class System:
         nmcoo, coonm = _transformation_matrices(modes, frequencies, masses)
 
         return cls(
+            constants=constants.active,
             labels=list(labels),
             numbers=numbers,
             coords=coords,
@@ -276,6 +285,11 @@ class System:
         )
 
     # -- derived quantities -------------------------------------------------
+
+    @property
+    def _constants(self):
+        """The constant set to use for reporting, falling back to the active one."""
+        return self.constants if self.constants is not None else constants.active
 
     @property
     def natm(self):
@@ -295,7 +309,7 @@ class System:
     @property
     def coords_angstrom(self):
         """Reference geometry in Angstrom."""
-        return self.coords * constants.active.BOHR2ANG
+        return self.coords * self._constants.BOHR2ANG
 
     def coordinate_masses(self):
         """Masses repeated per Cartesian coordinate, shape ``(ncoo,)``."""
@@ -452,7 +466,7 @@ class System:
 
         with open(path, 'w') as handle:
             for index in range(self.nmodes):
-                wavenumbers = self.frequencies[index] / constants.active.INVCM2EV
+                wavenumbers = self.frequencies[index] / self._constants.INVCM2EV
                 handle.write(f'{self.natm}\n')
                 handle.write(f'Q{index + 1}, {labels[index]}, '
                              f'{wavenumbers:10.4f} cm-1\n')
@@ -473,7 +487,7 @@ class System:
             lines.append('')
             lines.append(self.mode_assignment.describe(
                 self.frame.group,
-                frequencies=self.frequencies / constants.active.INVCM2EV))
+                frequencies=self.frequencies / self._constants.INVCM2EV))
         return '\n'.join(lines)
 
 

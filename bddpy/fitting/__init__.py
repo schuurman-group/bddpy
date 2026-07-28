@@ -12,9 +12,9 @@ import math
 import numpy as np
 
 from bddpy import constants, tolerances
-from bddpy.fit import indices as _indices
-from bddpy.fit import masks as _masks
-from bddpy.fit import normaleq
+from bddpy.fitting import indices as _indices
+from bddpy.fitting import masks as _masks
+from bddpy.fitting import normaleq
 from bddpy.model import VibronicModel
 
 __all__ = ['fit', 'fit_one_mode', 'fit_two_mode', 'indices', 'masks',
@@ -35,7 +35,7 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
     data : bddpy.data.DiabaticData
     method : str, optional
         Least-squares method for the one-mode fits; see
-        :mod:`bddpy.fit.normaleq`.
+        :mod:`bddpy.fitting.normaleq`.
     bilinear_method : str, optional
         ``'exact'`` for the closed-form least-squares solution, ``'ratio'`` to
         reproduce BDD's estimator.
@@ -169,7 +169,7 @@ def fit_one_mode(coeff1, data, one_mode, q0, q0_off, order,
         Filled in place.
     data : bddpy.data.DiabaticData
     one_mode : dict
-        Mode index to point indices, from :func:`bddpy.fit.indices.classify`.
+        Mode index to point indices, from :func:`bddpy.fitting.indices.classify`.
     q0 : numpy.ndarray, shape (nsta,)
         Reference energies in Hartree.
     q0_off : numpy.ndarray, shape (nsta, nsta)
@@ -216,7 +216,7 @@ def fit_two_mode(coeff2, coeff1, data, two_mode, q0, q0_off, order,
     The one-mode expansions are evaluated at each two-dimensional cut point and
     subtracted, leaving a residual that the bilinear term alone must describe.
     With a single linear parameter the least-squares solution is available in
-    closed form; see :func:`bddpy.fit.normaleq.bilinear_coefficient`.
+    closed form; see :func:`bddpy.fitting.normaleq.bilinear_coefficient`.
 
     Parameters
     ----------

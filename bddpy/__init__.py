@@ -38,6 +38,9 @@ from bddpy import tolerances
 from bddpy import symmetry
 from bddpy import hessian
 from bddpy import io
+from bddpy import operators
+from bddpy import analysis
+from bddpy.fitting import fit
 from bddpy.config import KdcConfig
 from bddpy.data import DiabaticData
 from bddpy.system import System
@@ -48,6 +51,10 @@ __all__ = [
     'symmetry',
     'hessian',
     'io',
+    'operators',
+    'analysis',
+    'fitting',
+    'fit',
     'KdcConfig',
     'DiabaticData',
     'System',

@@ -16,12 +16,13 @@ import os
 import numpy as np
 import pytest
 
-from bddpy import constants, fit
-from bddpy.fit import masks as _masks
+from bddpy import constants, fit, fitting
+from bddpy.fitting import masks as _masks
 from bddpy.io import graci_output, inputfile
 from bddpy.model import VibronicModel
 from bddpy.symmetry import classify
 from bddpy.system import System
+from tests import legacy_constants
 from tests.fortran_dat import read as read_dat
 
 
@@ -31,12 +32,12 @@ CH3 = os.path.join(DATA, 'ch3')
 
 def _load(deck, freqfile, reference, symmetry):
     config = inputfile.read(os.path.join(CH3, deck))
-    with constants.legacy():
+    with legacy_constants.legacy():
         system = System.from_hessian(os.path.join(CH3, freqfile),
                                      symmetry=symmetry)
         data = graci_output.read_many(config.bdfiles, system, config.nsta,
                                       removed=config.removed_points)
-        model = fit.fit(system, config, data, method='normal_equations')
+        model = fit(system, config, data, method='normal_equations')
     return config, system, data, model, read_dat(os.path.join(CH3, reference))
 
 
@@ -90,8 +91,8 @@ def test_lstsq_agrees_with_the_normal_equations(c1):
     accuracy, or one of them is wrong. They differ only in conditioning.
     """
     config, system, data, _, reference = c1
-    with constants.legacy():
-        stable = fit.fit(system, config, data, method='lstsq')
+    with legacy_constants.legacy():
+        stable = fit(system, config, data, method='lstsq')
 
     difference = np.abs(stable.coeff1_fitted - reference['coeff1']).max()
     scale = np.abs(reference['coeff1']).max()
@@ -106,8 +107,8 @@ def test_lstsq_is_at_least_as_close_to_the_fortran_as_the_normal_equations(c1):
     BDD's algorithm.
     """
     config, system, data, unstable, reference = c1
-    with constants.legacy():
-        stable = fit.fit(system, config, data, method='lstsq')
+    with legacy_constants.legacy():
+        stable = fit(system, config, data, method='lstsq')
 
     stable_error = np.abs(stable.coeff1_fitted - reference['coeff1']).max()
     unstable_error = np.abs(unstable.coeff1_fitted - reference['coeff1']).max()
@@ -231,15 +232,15 @@ def test_rmsd_requires_the_masked_model(c2v):
     applies the masks. This pins the behaviour so it cannot regress.
     """
     config, _, data, model, _ = c2v
-    one_mode, two_mode, _ = fit.indices.classify(data.qvec)
+    one_mode, two_mode, _ = fitting.indices.classify(data.qvec)
 
     unmasked = VibronicModel(
         energies=model.energies, frequencies=model.frequencies,
         coeff1=model.coeff1_fitted, coeff2=model.coeff2_fitted,
         energies_off=model.energies_off, config=config)
 
-    with constants.legacy():
-        naive, _, _ = fit._rmsd(unmasked, data, one_mode, two_mode,
+    with legacy_constants.legacy():
+        naive, _, _ = fitting._rmsd(unmasked, data, one_mode, two_mode,
                                 config.q0_energies[0])
 
     assert not np.isclose(naive, model.rmsd, rtol=1e-6)

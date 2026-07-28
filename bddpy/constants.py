@@ -1,19 +1,13 @@
 """
 Physical constants and atomic data.
 
-Two sets are available.
+BDDpy ships one set of constants: current CODATA conversion factors and IUPAC
+standard atomic weights, with every derived quantity computed from its
+definition rather than written out as a literal.
 
-``MODERN`` (the default)
-    Current CODATA conversion factors and IUPAC standard atomic weights, with
-    every derived quantity computed from its definition rather than written out
-    as a literal.
-
-``LEGACY``
-    The values hard-coded in the Fortran BDD package, reproduced exactly.
-    Selecting this makes BDDpy reproduce BDD's arithmetic, which is what the
-    regression suite needs; it is not recommended for production work.
-
-BDD's own values contain two defects that motivated the split:
+It deliberately does not reproduce the values hard-coded in the Fortran BDD
+package. Anyone needing BDD's exact arithmetic should use BDD. Two defects in
+those values are worth recording, since results will differ because of them:
 
 * ``nm2xmat`` scales normal coordinates by a literal ``15.4644``, but that
   quantity is by definition ``ANG2BOHR * sqrt(MU2ME / EH2EV)``, which for BDD's
@@ -24,18 +18,18 @@ BDD's own values contain two defects that motivated the split:
   ``num2mass(1, iso=1)`` gives 2.01410 while ``lbl2mass('D')`` gives
   2.01410177811. Which one applied depended on the frequency file format.
 
-Switching sets changes results. ``ANG2BOHR`` and the normal-coordinate scaling
-enter the definition of the normal coordinates themselves, so fitted
-coefficients shift by order 1e-4 relative between the two.
+Both differences propagate into the normal coordinates themselves, so fitted
+coefficients differ from BDD's by order 1e-4 relative.
+
+The :func:`using` hook allows a different set to be substituted, which the
+regression suite uses to reproduce BDD's arithmetic when comparing against
+Fortran reference output. It is not needed for ordinary work.
 
 Usage
 -----
 
     from bddpy import constants
     constants.active.EH2EV
-
-    with constants.legacy():
-        ...                      # BDD-compatible arithmetic
 """
 
 import contextlib
@@ -199,20 +193,6 @@ _MODERN_MASSES = {
     'Sb': 121.760, 'Te': 127.60, 'I': 126.90447, 'Xe': 131.293,
 }
 
-#: The seven elements BDD supported, with its exact mass values. BDD aborted
-#: on anything else. Deuterium is given the precise value that ``lbl2mass``
-#: used; ``num2mass``'s 2.01410 was simply a truncation of the same number.
-_LEGACY_MASSES = {
-    'H': 1.00794,
-    'D': 2.01410177811,
-    'C': 12.0107,
-    'N': 14.0067,
-    'O': 15.9994,
-    'Mg': 24.305,
-    'S': 32.065,
-}
-
-
 # ---------------------------------------------------------------------------
 # The two constant sets
 # ---------------------------------------------------------------------------
@@ -230,26 +210,6 @@ MODERN = Constants(
     numbers=dict(_NUMBERS),
 )
 
-#: The values hard-coded in the Fortran BDD package. Selecting this reproduces
-#: BDD's arithmetic, which the regression suite requires.
-LEGACY = Constants(
-    name='legacy',
-    ANG2BOHR=1.88972612,
-    EH2EV=27.2113845,
-    INVCM2EV=1.23985e-4,
-    MU2ME=1822.888486,
-    AU2WN=219474.63068,
-    C_AU=137.0359991,
-    masses=dict(_LEGACY_MASSES),
-    numbers={key: value for key, value in _NUMBERS.items()
-             if key in _LEGACY_MASSES},
-    # BDD's nm2xmat scales by a literal 15.4644, but its own constants imply
-    # ANG2BOHR * sqrt(MU2ME / EH2EV) = 15.4670. The literal is wrong by 1.7e-4
-    # relative, so BDD's dimensionless normal coordinates are systematically
-    # off by 0.017%. Reproduced here because the LEGACY set exists precisely to
-    # match BDD's arithmetic; MODERN derives the correct value.
-    nm_scale_override=15.4644,
-)
 
 
 #: The set currently in use.
@@ -263,17 +223,15 @@ def use(constants):
     Parameters
     ----------
     constants : Constants or str
-        A constant set, or one of ``'modern'`` and ``'legacy'``.
+        A :class:`Constants` instance, or ``'modern'`` for the shipped set.
     """
     global active
     if isinstance(constants, str):
-        lookup = {'modern': MODERN, 'legacy': LEGACY}
-        try:
-            constants = lookup[constants.lower()]
-        except KeyError:
+        if constants.lower() != 'modern':
             raise ValueError(
-                f'unknown constant set {constants!r}; expected '
-                f'"modern" or "legacy"') from None
+                f'unknown constant set {constants!r}; BDDpy ships only '
+                f'"modern"')
+        constants = MODERN
     active = constants
     return active
 
@@ -287,16 +245,6 @@ def using(constants):
         yield use(constants)
     finally:
         active = previous
-
-
-def legacy():
-    """
-    Temporarily select BDD's constants.
-
-    Shorthand for ``using(LEGACY)``, used by the regression suite so that
-    BDDpy reproduces the Fortran's arithmetic exactly.
-    """
-    return using(LEGACY)
 
 
 # ---------------------------------------------------------------------------

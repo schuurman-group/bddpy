@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from bddpy import tolerances
-from bddpy.fit import normaleq
+from bddpy.fitting import normaleq
 
 
 class TestDesignMatrices:

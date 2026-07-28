@@ -17,6 +17,7 @@ import pytest
 from bddpy import constants, tolerances
 from bddpy.io import graci_output, inputfile
 from bddpy.system import System
+from tests import legacy_constants
 from tests.fortran_dat import read as read_dat
 
 
@@ -36,7 +37,7 @@ def system(config):
     Fortran. BDDpy's default set uses current CODATA conversions and IUPAC
     masses, which change the normal modes and hence the normal coordinates.
     """
-    with constants.legacy():
+    with legacy_constants.legacy():
         yield System.from_hessian(os.path.join(CH3, config.freqfile),
                                   symmetry=False)
 

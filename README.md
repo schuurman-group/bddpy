@@ -62,7 +62,21 @@ since Mulliken labels are orientation-dependent.
 
 ## Numerical conventions
 
-BDDpy reproduces the numerical conventions of the Fortran BDD package,
-including its physical constants and thresholds, so that results may be
-validated against it. All thresholds and tolerances are collected in
-`bddpy.tolerances` and can be overridden at runtime.
+BDDpy uses current CODATA conversion factors and IUPAC standard atomic weights,
+with derived quantities computed from their definitions. It deliberately does
+**not** reproduce the constants hard-coded in the Fortran BDD package, two of
+which are wrong:
+
+- The normal-coordinate scaling is written as a literal `15.4644`, where its
+  own definition gives `15.4670` — so BDD's "dimensionless" normal coordinates
+  are systematically stretched by 0.017%.
+- Deuterium has two different masses depending on which lookup is used, with
+  the frequency file format deciding which applies.
+
+Results therefore differ from BDD's by order 1e-4 relative. Anyone needing
+BDD's exact arithmetic should use BDD; the regression suite substitutes its
+constants (from `tests/legacy_constants.py`) when comparing against Fortran
+reference output.
+
+All thresholds and tolerances are collected in `bddpy.tolerances` and can be
+overridden globally or with a context manager.

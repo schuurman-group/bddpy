@@ -4,7 +4,7 @@ Tests of the fitting machinery on constructed data.
 The reference decks use one-dimensional cuts only, so the bilinear path has no
 regression coverage. Here a model is chosen, data is generated from it exactly,
 and the fit must recover it. That also verifies round-trip consistency between
-:func:`bddpy.fit.fit` and :class:`bddpy.model.VibronicModel`, which the
+:func:`bddpy.fit` and :class:`bddpy.model.VibronicModel`, which the
 Fortran comparison alone cannot.
 """
 
@@ -14,7 +14,7 @@ import pytest
 from bddpy import constants
 from bddpy.config import KdcConfig
 from bddpy.data import DiabaticData
-from bddpy.fit import fit, indices
+from bddpy.fitting import fit, indices
 from bddpy.model import VibronicModel
 from bddpy.system import System
 
