@@ -394,6 +394,25 @@ if translated naively.
     adiabatic eigenvalues, residual couplings — all already reported by
     `reexpand_diagnostics`) rather than on digits.
 
+11. **The text-output path loses precision, and validation must account for
+    it.** GRaCI prints diabatic potential matrix elements to six decimal
+    places, while its checkpoint file stores them at full double precision.
+    Verified on `~/projects/ch3/bdd/graci/q1r`: the checkpoint holds
+    `-39.6700025328` where the log prints `-39.670003`, and the two sets agree
+    exactly after rounding the checkpoint values to 6 dp.
+
+    That is ~5e-7 Hartree, or ~1.4e-5 eV, of quantisation noise on every input
+    datum -- larger than the 1e-6 eV tolerance proposed below for operator
+    parameters. Two consequences:
+
+    * **Validation against the Fortran must use the text path**, so that both
+      codes see byte-identical inputs. Compared that way the tolerances below
+      are meaningful.
+    * **The production GRaCI-integrated path will not reproduce Fortran
+      results to 1e-6 eV**, because it consumes full-precision arrays instead.
+      That is an improvement, not a regression, but it must not be mistaken
+      for a port bug. Expect fitted parameters to shift by order 1e-5 eV.
+
 ### Proposed tolerances
 
 | Quantity | Tolerance |
@@ -498,8 +517,30 @@ nproc             worker count for the cut pool
 5. Harvests `ci_obj.diabpot` (per-irrep list of matrices,
    `graci/methods/cimethod.py:443-459`) and the Cartesian coordinates from
    each geometry, converting coordinates to normal-mode `Q` via `coonm`.
-   **No text parsing.**
-6. State irreps come from the PySCF molecule object.
+   **No text parsing**, and at full double precision -- see trap 11.
+6. State irreps come from the Q0 calculation.
+
+### 8.2.1 Confirmed against a worked example
+
+The existing `~/projects/ch3/bdd` calculation confirms this design is the one
+already being followed by hand:
+
+* `graci/q0.inp` runs the reference geometry with `use_sym = True` and
+  per-irrep `nstates = [4 0 1 2]`, so **the electronic state symmetries are
+  already available from the Q0 run**. No user input is needed for them.
+* `graci/q1r.inp` and its siblings run each half-cut with `use_sym = False`,
+  `nstates = [7]`, `diabatic = True`, `adt_type = qdpt` -- symmetry off along
+  the cut, one GRaCI job per half-cut. Confirms the parallel unit.
+* Each half-cut checkpoint holds all of that cut's geometries as replicated
+  objects (`Dftmrci2.doublet1`, `Dftmrci2.doublet10`, ...), with the diabatic
+  potential stored per geometry as `NUMPY.diabpot.<irrep>.<block>`. Confirms
+  the harvest path, and gives the chkpt-based multi-node route of section 8.4
+  for free.
+
+Note that the corresponding `kdc.inp` declares `$point_group = c1` with every
+state labelled `A`, discarding the symmetry information that the Q0 run
+already produced. Deriving both mode and state symmetries automatically
+removes that manual step and the opportunity for error in it.
 7. Assembles `DiabaticData`, calls `bddpy.fit`, writes `.op`/`.sop`, `.log`,
    `.h5`.
 
