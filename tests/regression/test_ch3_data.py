@@ -127,18 +127,93 @@ def test_every_point_lies_on_a_one_mode_cut(data):
     assert set(np.unique(data.cut_dimensions())) == {1}
 
 
-def test_point_removal_shifts_the_remaining_indices(config, system):
+class TestPointDeletion:
     """
-    Deleting a point must remove that geometry and no other. Checked by
-    re-reading one file with an exclusion and comparing against the full read.
-    """
-    path = config.bdfiles[0]
-    full = graci_output.read(path, system, config.nsta)
-    trimmed = graci_output.read(path, system, config.nsta, removed=[3])
+    The semantics of `rm` in a set file, as documented in docs/set_files.md.
 
-    assert trimmed.ngeom == full.ngeom - 1
-    kept = np.delete(np.arange(full.ngeom), 2)      # 'rm 3' is one-based
-    np.testing.assert_array_equal(trimmed.diabpot, full.diabpot[:, :, kept])
+    These are easy to get subtly wrong and a mistake is invisible: deleting the
+    wrong point still produces a perfectly plausible fit. Every claim the
+    documentation makes is pinned here.
+    """
+
+    def test_removes_exactly_the_named_point(self, config, system):
+        path = config.bdfiles[0]
+        full = graci_output.read(path, system, config.nsta)
+        trimmed = graci_output.read(path, system, config.nsta, removed=[3])
+
+        assert trimmed.ngeom == full.ngeom - 1
+        kept = np.delete(np.arange(full.ngeom), 2)     # one-based
+        np.testing.assert_array_equal(trimmed.diabpot, full.diabpot[:, :, kept])
+
+    def test_indices_are_one_based(self, config, system):
+        """`rm 1` removes the first displaced geometry, not the second."""
+        path = config.bdfiles[0]
+        full = graci_output.read(path, system, config.nsta)
+        trimmed = graci_output.read(path, system, config.nsta, removed=[1])
+
+        np.testing.assert_array_equal(trimmed.diabpot, full.diabpot[:, :, 1:])
+
+    def test_numbering_skips_the_reference_geometry(self, config, system):
+        """
+        The Q0 point of each cut carries no diabatic potential and is not
+        numbered, so point 1 is the first *displaced* geometry. Its normal
+        coordinate is therefore non-zero.
+        """
+        full = graci_output.read(config.bdfiles[0], system, config.nsta)
+        assert np.linalg.norm(full.qvec[:, 0]) > 0.1
+
+    def test_indices_refer_to_the_original_numbering(self, config, system):
+        """
+        `rm 3 4` removes the third and fourth points. It does not remove the
+        third, renumber, and then remove whatever has become the fourth.
+        """
+        path = config.bdfiles[0]
+        full = graci_output.read(path, system, config.nsta)
+        trimmed = graci_output.read(path, system, config.nsta, removed=[3, 4])
+
+        assert trimmed.ngeom == full.ngeom - 2
+        kept = np.delete(np.arange(full.ngeom), [2, 3])
+        np.testing.assert_array_equal(trimmed.diabpot, full.diabpot[:, :, kept])
+
+    def test_numbering_is_per_file(self, config, system):
+        """
+        An index refers to a position within its own file. Removing point 1 of
+        the first file must not disturb the second.
+        """
+        both = graci_output.read_many(config.bdfiles[:2], system, config.nsta)
+        first_only = graci_output.read_many(
+            config.bdfiles[:2], system, config.nsta, removed={0: [1]})
+
+        assert first_only.ngeom == both.ngeom - 1
+        second = graci_output.read(config.bdfiles[1], system, config.nsta)
+        np.testing.assert_array_equal(
+            first_only.diabpot[:, :, -second.ngeom:], second.diabpot)
+
+    def test_out_of_range_index_is_an_error(self, config, system):
+        """
+        A deliberate departure from BDD. The Fortran subtracts the number of rm
+        entries from the geometry count unconditionally but only skips indices
+        that match, so an unmatched index under-allocates diabpot and qvec and
+        the parser writes past the end of both. Confirmed against kdc.x: a
+        two-file set with `rm 9999` gave ngeom = 63 for 64 parsed geometries,
+        exited 0, and reported nothing.
+
+        Since this arises from a typo in an rm list, refusing to proceed is far
+        better than fitting corrupted data.
+        """
+        with pytest.raises(graci_output.GraciOutputError, match='9999'):
+            graci_output.read(config.bdfiles[0], system, config.nsta,
+                              removed=[9999])
+
+    def test_last_valid_index_is_accepted(self, config, system):
+        """The boundary: the final displaced geometry must be removable."""
+        path = config.bdfiles[0]
+        full = graci_output.read(path, system, config.nsta)
+        trimmed = graci_output.read(path, system, config.nsta,
+                                    removed=[full.ngeom])
+
+        assert trimmed.ngeom == full.ngeom - 1
+        np.testing.assert_array_equal(trimmed.diabpot, full.diabpot[:, :, :-1])
 
 
 def test_program_detection(config):

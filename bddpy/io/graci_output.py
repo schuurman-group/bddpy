@@ -223,6 +223,21 @@ def read(path, system, nsta, label_stem='', removed=(), reference_coords=None):
         raise GraciOutputError(
             f'no displaced geometries with diabatic potentials found in {path}')
 
+    # An index naming no point is a mistake in the deck, and must not pass
+    # quietly. BDD does not check this: get_ngeom_graci subtracts the number of
+    # rm entries from the geometry count unconditionally, while skip_geom only
+    # skips indices that actually match, so an unmatched index under-allocates
+    # diabpot and qvec and the parser then writes past the end of both. That
+    # run completes with status 0 and produces silently corrupted data.
+    unmatched = sorted(index for index in removed if index > displaced)
+    if unmatched:
+        raise GraciOutputError(
+            f'{path} has {displaced} displaced geometries, but point '
+            f'deletion was requested for index/indices '
+            f'{", ".join(str(value) for value in unmatched)}. Point indices '
+            f'are one-based and count only displaced geometries; see '
+            f'docs/set_files.md.')
+
     return DiabaticData(
         qvec=np.array(qvecs).T,
         diabpot=np.stack(matrices, axis=-1),
