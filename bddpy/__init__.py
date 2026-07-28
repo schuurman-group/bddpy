@@ -42,6 +42,8 @@ from bddpy import operators
 from bddpy import analysis
 from bddpy import transform
 from bddpy import reexpand
+from bddpy import displace
+from bddpy import merge
 from bddpy.fitting import fit
 from bddpy.config import KdcConfig
 from bddpy.data import DiabaticData
@@ -57,6 +59,8 @@ __all__ = [
     'analysis',
     'transform',
     'reexpand',
+    'displace',
+    'merge',
     'fitting',
     'fit',
     'KdcConfig',

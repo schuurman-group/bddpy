@@ -24,7 +24,16 @@ the current phase.
 
 ## Standalone use
 
-    bdd-kdc pyrazine.inp
+Four entry points, mirroring the Fortran executables:
+
+    bdd-displace -f freq.out -c 1mode -s 0.5 -n 10   # generate the cuts
+    bdd-kdc pyrazine.inp                             # fit the Hamiltonian
+    bdd-pltkdc pyrazine.h5 -m 3                      # plot a cut
+    bdd-mergeop a.h5 b.h5 -o merged                  # merge two models
+
+`bdd-kdc` reads the same `$keyword` decks as the Fortran `kdc.x` and writes the
+same operator files. Paths inside a deck are resolved relative to the deck, so
+it can be run from any directory.
 
 ## Library use
 

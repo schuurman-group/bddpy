@@ -355,7 +355,12 @@ def read(path):
         else:
             raise InputFileError(f'Unknown keyword: {keyword}')
 
-    # Resolve the list of data files, relative to the input file's directory.
+    # Every path in the deck is resolved relative to the deck itself, so that a
+    # calculation can be run from any directory. BDD resolves nothing and must
+    # be run from the directory holding the data.
+    if config.freqfile:
+        config.freqfile = _resolve(config.freqfile, directory)
+
     if set_file:
         files, removed = read_set_file(_resolve(set_file, directory))
         config.bdfiles = [_resolve(name, directory) for name in files]

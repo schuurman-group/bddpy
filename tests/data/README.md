@@ -126,3 +126,16 @@ the dipole array and never fills it, so dipole data is identically zero on the
 GRaCI path; and `fill_coeffs1d_dipole` reads the fitted coefficients one index
 too high, so every dipole coefficient is taken one order above the one it
 belongs to. The expansion is tested against constructed data instead.
+
+
+### `ch3/geoms_ref/`, `ch3/geoms2_ref/`
+
+Displaced geometries written by the Fortran `displace.x`: a `1mode` scheme with
+step 0.5 and 4 points per direction, and a `2mode` scheme with 3 points.
+BDDpy must reproduce both byte for byte, file names included -- the set of
+files that exists at all is decided by the symmetry masks.
+
+The comment line of each geometry is a single space, which is what Fortran's
+list-directed `write(unit,*)` produces. It has to stay blank: GRaCI's
+multi-geometry xyz reader keeps any line with more than one token and treats it
+as an atom, so a descriptive comment would be parsed as a coordinate.

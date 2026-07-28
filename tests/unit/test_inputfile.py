@@ -363,7 +363,10 @@ def test_reads_the_ch3_deck():
     assert config.order == 6
     assert config.point_group == 'c1'
     assert config.state_labels == ['A'] * 7
-    assert config.freqfile == 'aoforce.out'
+    # Paths are resolved relative to the deck, so the deck can be run
+    # from any directory.
+    assert os.path.basename(config.freqfile) == 'aoforce.out'
+    assert os.path.exists(config.freqfile)
     assert len(config.bdfiles) == 12
     assert config.removed_points == {}
     config.validate(standalone=True)
