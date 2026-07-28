@@ -17,6 +17,7 @@ from bddpy.fitting import masks as _masks
 from bddpy.fitting import normaleq
 from bddpy.model import VibronicModel
 from bddpy import transform as _transform
+from bddpy import reexpand as _reexpand
 
 __all__ = ['fit', 'fit_one_mode', 'fit_two_mode', 'indices', 'masks',
            'normaleq']
@@ -141,8 +142,27 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
     model.coeff1_fitted = fitted1
     model.coeff2_fitted = fitted2
 
+    if data.has_dipoles:
+        model.dipoles = fit_one_mode_dipole(data, one_mode, order,
+                                            method=method)
+        model.dipole_reference = config.q0_dipole
+    else:
+        model.dipoles = None
+        model.dipole_reference = config.q0_dipole
+
     model.rmsd, model.rmsd_1mode, model.rmsd_2mode = _rmsd(
         model, data, one_mode, two_mode, q0[0])
+
+    # Re-expansion happens after the fit and after the RMSDs are computed: it
+    # is an exact change of expansion centre, so it cannot change how well the
+    # model reproduces the data.
+    model.reexpand_diagnostics = None
+    if config.reexpand is not None:
+        import copy
+        before = copy.deepcopy(model)
+        centre = _reexpand.reexpand(model, state=config.reexpand)
+        model.reexpand_diagnostics = _reexpand.diagnostics(
+            model, before, config.reexpand, centre)
     model.rank_deficient = rank_deficient
     model.unused_points = unused
     model.blockdiag_transformations = blockdiag_transformations
@@ -226,6 +246,87 @@ def fit_one_mode(coeff1, data, one_mode, q0, q0_off, order,
                 scaled = result.coefficients * factorials
                 coeff1[mode, first, second, :] = scaled
                 coeff1[mode, second, first, :] = scaled
+
+
+def fit_one_mode_dipole(data, one_mode, order, method='lstsq'):
+    """
+    Fit the one-mode expansions of the diabatic dipole matrix.
+
+    Unlike the potential, the dipole data is not referenced to its value at the
+    reference geometry, so the fit must include a constant term. That constant
+    is discarded: the reference dipole matrix is supplied separately, via
+    ``$q0_dipole``.
+
+    Parameters
+    ----------
+    data : bddpy.data.DiabaticData
+        Must carry dipoles.
+    one_mode : dict
+    order : int
+    method : str
+
+    Returns
+    -------
+    dict
+        ``{1: dip1, 2: dip2, 3: dip3, 4: dip4}`` with ``dip1``, ``dip3`` and
+        ``dip4`` of shape ``(nmodes, nsta, nsta, 3)`` and ``dip2`` of shape
+        ``(nmodes, nmodes, nsta, nsta, 3)``. Coefficients follow BDD's
+        convention of carrying a factor ``n!``.
+
+    Notes
+    -----
+    BDD gets this wrong. It builds the design matrix from the powers
+    ``x**1 .. x**order`` with no constant column, so ``coeff(1)`` is the linear
+    coefficient -- but ``fill_coeffs1d_dipole`` then reads ``coeff(2)`` as the
+    first-order term, ``coeff(3)`` as the second, and so on. Every dipole
+    expansion coefficient is therefore taken one order too high, and the actual
+    linear term is discarded. Its ``fill_coeffs1d_dipole`` also declares the
+    argument as ``dimension(order+1)`` while the caller allocates ``order``
+    elements, which is what allows the shifted indexing to go unnoticed.
+
+    That defect cannot be observed through BDD's GRaCI interface in any case:
+    ``parse_gracifiles`` allocates ``diabdip`` and never fills it, so the
+    dipole data is identically zero on that path.
+    """
+    if not data.has_dipoles:
+        raise ValueError('the data carries no diabatic dipole matrices')
+
+    nsta = data.nsta
+    nmodes = data.qvec.shape[0]
+
+    dip1 = np.zeros((nmodes, nsta, nsta, 3))
+    dip2 = np.zeros((nmodes, nmodes, nsta, nsta, 3))
+    dip3 = np.zeros((nmodes, nsta, nsta, 3))
+    dip4 = np.zeros((nmodes, nsta, nsta, 3))
+
+    # Coefficient n of the polynomial maps to the stored array scaled by n!,
+    # matching the convention used for the potential.
+    targets = {1: (dip1, 1), 2: (dip2, 2), 3: (dip3, 6), 4: (dip4, 24)}
+
+    for mode, points in sorted(one_mode.items()):
+        coordinates = data.qvec[mode, points]
+        design = normaleq.polynomial_design_with_constant(coordinates, order)
+
+        for first in range(nsta):
+            for second in range(first, nsta):
+                for component in range(3):
+                    values = data.diabdip[first, second, component, points]
+                    result = normaleq.solve(design, values, method=method)
+
+                    for power, (array, scale) in targets.items():
+                        if power > order:
+                            continue
+                        # Column `power` of the design matrix is x**power,
+                        # because column 0 is the constant.
+                        value = result.coefficients[power] * scale
+                        if power == 2:
+                            array[mode, mode, first, second, component] = value
+                            array[mode, mode, second, first, component] = value
+                        else:
+                            array[mode, first, second, component] = value
+                            array[mode, second, first, component] = value
+
+    return {1: dip1, 2: dip2, 3: dip3, 4: dip4}
 
 
 def fit_two_mode(coeff2, coeff1, data, two_mode, q0, q0_off, order,

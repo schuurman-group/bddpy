@@ -54,6 +54,16 @@ def write(model, path, states=None, threshold=None):
 
 def render(model, states, threshold):
     """Build the operator file as a list of lines."""
+    if getattr(model, 'has_dipoles', False):
+        raise NotImplementedError(
+            'writing the light-matter interaction terms of a dipole expansion '
+            'is not implemented. BDD emits them, but its dipole coefficients '
+            'are shifted by one order (see bddpy.fitting.fit_one_mode_dipole) '
+            'and its GRaCI interface never populated the dipole data at all, '
+            'so there is no correct output to reproduce and nothing to '
+            'validate against. The fitted expansion is available through '
+            'VibronicModel.dipole().')
+
     nsta = model.nsta
     nmodes = model.nmodes
     order = model.order

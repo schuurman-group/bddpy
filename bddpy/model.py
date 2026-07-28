@@ -65,6 +65,8 @@ class VibronicModel:
     qmin: object = None
     reexpanded_state: object = None
     config: object = None
+    dipoles: object = None
+    dipole_reference: object = None
 
     def __post_init__(self):
         self.energies = np.asarray(self.energies, dtype=float)
@@ -185,6 +187,51 @@ class VibronicModel:
         result += np.einsum('a,aij->ij', q, self.coeff2[mode])
 
         return result
+
+    @property
+    def has_dipoles(self):
+        """Whether a diabatic dipole expansion was fitted."""
+        return self.dipoles is not None
+
+    def dipole(self, q):
+        """
+        Diabatic dipole matrix.
+
+        Parameters
+        ----------
+        q : array_like, shape (nmodes,) or (npoints, nmodes)
+
+        Returns
+        -------
+        numpy.ndarray, shape (nsta, nsta, 3) or (npoints, nsta, nsta, 3)
+            In atomic units.
+
+        Raises
+        ------
+        ValueError
+            If no dipole expansion was fitted.
+        """
+        if not self.has_dipoles:
+            raise ValueError('this model carries no dipole expansion')
+
+        q = np.asarray(q, dtype=float)
+        single = q.ndim == 1
+        points = np.atleast_2d(q)
+
+        result = np.zeros((len(points), self.nsta, self.nsta, 3))
+        if self.dipole_reference is not None:
+            result += self.dipole_reference
+
+        for power, array in sorted(self.dipoles.items()):
+            scale = math.factorial(power)
+            if power == 2:
+                outer = points[:, :, None] * points[:, None, :]
+                result += np.einsum('pab,abijc->pijc', outer, array) / scale
+            else:
+                weight = points ** power
+                result += np.einsum('pm,mijc->pijc', weight, array) / scale
+
+        return result[0] if single else result
 
     # -- diagnostics --------------------------------------------------------
 

@@ -102,3 +102,27 @@ the integer `s2`, and ifx aborts with "format/variable-type mismatch".
 
 The two block diagonalisation decks use the same grouping,
 `{1}, {2,3,4,5}, {6,7}`, and differ only in algorithm.
+
+### `ch3/kdc_reexpand.*`
+
+Re-expansion about the minimum of adiabatic state 1. The reference is a
+**MultiQD** file: BDD crashes producing the MCTDH equivalent, because
+re-expansion emits off-diagonal zeroth-order constants and the MCTDH write
+statement for those (`opermod.f90:398`) has a malformed format. MCTDH is the
+default format, so `$reexpand` has never produced an operator file in its
+documented configuration.
+
+The coefficients in `kdc_reexpand.dat.ref` are *not* what BDDpy produces, by
+design: BDD re-expands its unmasked coefficient array, so symmetry-forbidden
+values contaminate allowed ones through the Taylor shift, which mixes orders
+within a mode. The contamination reaches 1.9e-3 eV here, well above the 5e-4 eV
+operator print threshold. The reference is still used, to validate the shift
+arithmetic itself by feeding BDDpy the same unmasked input.
+
+### No dipole reference
+
+There is none, and one would not be useful. BDD's `parse_gracifiles` allocates
+the dipole array and never fills it, so dipole data is identically zero on the
+GRaCI path; and `fill_coeffs1d_dipole` reads the fitted coefficients one index
+too high, so every dipole coefficient is taken one order above the one it
+belongs to. The expansion is tested against constructed data instead.
