@@ -44,3 +44,26 @@ The binary parameter file written by the Fortran `kdc.x` for this deck. Read by
 `tests/fortran_dat.py`, which gives access to the Fortran's internal arrays
 (`qvec`, `diabpot`, the fitted coefficients and the symmetry masks) — a much
 sharper regression target than the formatted output.
+
+### `ch3/aoforce_c2v.out`, `ch3/kdc_c2v.inp`, `ch3/kdc_c2v.dat.ref`, `ch3/kdc_c2v.log.ref`
+
+A C2v version of the same calculation, which is what actually exercises the
+symmetry masks: under C2v only 39% of the one-mode coefficients are allowed,
+whereas the C1 deck allows all of them.
+
+The frequency calculation was run without symmetry, so `aoforce.out` labels
+every mode `a` and BDD cannot do a C2v run from it. `aoforce_c2v.out` is a copy
+with the mode symmetry labels replaced by the ones BDDpy detects
+(b1, a1, b2, a1, b2, a1), written into the fixed columns that BDD's
+`getmodes_aoforce` reads. Nothing else is altered.
+
+The state symmetries in `kdc_c2v.inp` are not invented: they come from the
+GRaCI reference-geometry calculation, which was run with symmetry on and
+reports `1B1, 1A1, 1B2, 2A1, 3A1, 4A1, 2B2` at exactly the energies the deck
+lists.
+
+Supplying BDDpy's mode assignments to the Fortran does mean the *assignment* is
+not independently tested by this case -- that is covered separately by the D3h
+correlation in `test_system.py`. What it does test independently is the mask
+logic: BDDpy derives the masks from XOR reductions over bit-string irreps,
+BDD multiplies characters out of a character table, and the two must agree.
