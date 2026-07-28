@@ -27,6 +27,19 @@ def ch3():
 
 
 @pytest.fixture
+def ch3_legacy():
+    """
+    The ch3 system built with BDD's constants and masses.
+
+    Required by any test that compares against Fortran output: BDDpy's default
+    constant set uses current CODATA conversions and IUPAC masses, which shift
+    the frequencies and normal modes relative to BDD's.
+    """
+    with constants.legacy():
+        yield System.from_hessian(CH3_AOFORCE, symmetry=False)
+
+
+@pytest.fixture
 def ch3_sym():
     return System.from_hessian(CH3_AOFORCE)
 
@@ -151,7 +164,7 @@ def test_cartesian_modes_are_unweighted(ch3):
 # ---------------------------------------------------------------------------
 
 
-def test_modes_xyz_matches_the_fortran_byte_for_byte(ch3, tmp_path):
+def test_modes_xyz_matches_the_fortran_byte_for_byte(ch3_legacy, tmp_path):
     """
     The Phase 1 checkpoint. modes.xyz is written after the normal modes have
     been parsed and orthogonalised, so reproducing it exactly pins down the
@@ -163,18 +176,20 @@ def test_modes_xyz_matches_the_fortran_byte_for_byte(ch3, tmp_path):
     are the real irreps and the files no longer match, by design.
     """
     written = tmp_path / 'modes.xyz'
-    ch3.write_modes_xyz(str(written))
+    with constants.legacy():
+        ch3_legacy.write_modes_xyz(str(written))
 
     assert written.read_text() == open(CH3_MODES_REF).read()
 
 
-def test_frequencies_match_the_fortran(ch3):
+def test_frequencies_match_the_fortran(ch3_legacy):
     reference = []
     for line in open(CH3_MODES_REF):
         if 'cm-1' in line:
             reference.append(float(line.split(',')[-1].split()[0]))
-    np.testing.assert_allclose(ch3.frequencies / constants.INVCM2EV,
-                               reference, atol=1e-8)
+    with constants.legacy():
+        wavenumbers = ch3_legacy.frequencies / constants.active.INVCM2EV
+    np.testing.assert_allclose(wavenumbers, reference, atol=1e-8)
 
 
 # ---------------------------------------------------------------------------
@@ -248,7 +263,7 @@ def test_inconsistent_pinned_axes_are_rejected(ch3):
 
 
 def test_program_labels_are_used_only_without_an_assignment(ch3, ch3_sym):
-    assert ch3.mode_symmetry_labels() == ['a'] * 6
+    assert ch3.mode_symmetry_labels() == ['a'] * 6  # aoforce prints lower case
     assert ch3_sym.mode_symmetry_labels() != ['a'] * 6
 
 

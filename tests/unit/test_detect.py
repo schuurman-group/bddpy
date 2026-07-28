@@ -167,12 +167,10 @@ def test_describe_reports_group_and_axes(water):
 
 def _pyscf_frame(coords, numbers):
     from pyscf.symm import geom as pyscf_geom
-    from bddpy.constants import NUM2LBL
+    from bddpy import constants
 
-    labels = dict(NUM2LBL)
-    labels[9] = 'F'
-
-    atoms = [[labels[int(n)], tuple(c)] for n, c in zip(numbers, coords)]
+    atoms = [[constants.active.label(int(n)), tuple(c)]
+             for n, c in zip(numbers, coords)]
     group, _, axes = pyscf_geom.detect_symm(atoms)
     subgroup, axes = pyscf_geom.get_subgroup(group, axes)
     return subgroup, axes

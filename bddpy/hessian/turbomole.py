@@ -222,7 +222,7 @@ def read(path):
         numbers=numbers,
         coords=coords,
         masses=masses,
-        frequencies=frequencies * constants.INVCM2EV,
+        frequencies=frequencies * constants.active.INVCM2EV,
         modes=vectors,
         mode_labels=mode_labels,
         source_format='turbomole',

@@ -47,19 +47,34 @@ def test_comments_are_stripped():
     assert tokenise('# entirely a comment') == []
 
 
-def test_tokens_are_lowercased():
+def test_case_is_preserved():
     """
-    BDD calls rdinp with its default, which folds every token to lower case --
-    including filenames, label stems and symmetry labels. Reproduced rather
-    than corrected, since a deck that works with kdc.x must work here.
+    A deliberate departure from BDD, which folds every token to lower case
+    using the same tokeniser for decks and set files alike. That silently
+    mangles filenames: a data file named Q1R.log is looked up as q1r.log and
+    not found on any case-sensitive filesystem.
     """
-    assert tokenise('$state_sym B1 2') == ['$state_sym', 'b1', '2']
-    assert tokenise('$freqfile = Freq.OUT') == ['$freqfile', '=', 'freq.out']
+    assert tokenise('$freqfile = Freq.OUT') == ['$freqfile', '=', 'Freq.OUT']
+    assert tokenise('$state_sym B1 2') == ['$state_sym', 'B1', '2']
 
 
-def test_lowercasing_can_be_disabled():
-    assert tokenise('$freqfile = Freq.OUT', lower=False) == [
-        '$freqfile', '=', 'Freq.OUT']
+def test_lowercasing_can_still_be_requested():
+    assert tokenise('$freqfile = Freq.OUT', lower=True) == [
+        '$freqfile', '=', 'freq.out']
+
+
+def test_keywords_are_matched_case_insensitively(tmp_path):
+    text = BASE.replace('$point_group', '$POINT_GROUP')
+    assert inputfile.read(_write(tmp_path, text)).point_group == 'c2v'
+
+
+def test_mixed_case_filenames_survive(tmp_path):
+    """The bug that motivated preserving case."""
+    (tmp_path / 'Files.SET').write_text('Q1R.log\nQ1L.log\n')
+    config = inputfile.read(
+        _write(tmp_path, BASE + '\n$bdfiles = Files.SET\n'))
+    assert [os.path.basename(name) for name in config.bdfiles] == [
+        'Q1R.log', 'Q1L.log']
 
 
 def test_tabs_and_runs_of_spaces_separate_tokens():
@@ -268,7 +283,7 @@ $q0_dipole
 $end
 """
     config = inputfile.read(_write(tmp_path, text))
-    assert config.dipole_labels == ['b1', 'b2', 'a1']
+    assert config.dipole_labels == ['B1', 'B2', 'A1']
     assert config.fit_dipoles
     np.testing.assert_allclose(config.q0_dipole[0, 1], [0.1, 0.2, 0.3])
     np.testing.assert_allclose(config.q0_dipole[1, 0], [0.1, 0.2, 0.3])
@@ -345,7 +360,7 @@ def test_reads_the_ch3_deck():
     assert config.nsta == 7
     assert config.order == 6
     assert config.point_group == 'c1'
-    assert config.state_labels == ['a'] * 7
+    assert config.state_labels == ['A'] * 7
     assert config.freqfile == 'aoforce.out'
     assert len(config.bdfiles) == 12
     assert config.removed_points == {}

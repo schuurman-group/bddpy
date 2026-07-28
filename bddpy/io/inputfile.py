@@ -25,17 +25,26 @@ class InputFileError(ValueError):
     """Raised for a malformed input file."""
 
 
-def tokenise(line, lower=True):
+def tokenise(line, lower=False):
     """
-    Split one input line into tokens, reproducing BDD's ``rdinp``.
+    Split one input line into tokens.
 
-    Delimiter characters become tokens in their own right, everything after a
-    ``#`` is discarded, and tokens are lowercased by default.
+    Delimiter characters become tokens in their own right and everything after
+    a ``#`` is discarded, following BDD's ``rdinp``.
 
-    Note the lowercasing: BDD calls ``rdinp`` with its default for the input
-    file *and* for set files, so filenames, label stems and symmetry labels are
-    all folded to lower case. That is reproduced here rather than corrected,
-    because a deck that works with ``kdc.x`` must work with BDDpy.
+    Case is **preserved**, which is a deliberate departure. BDD calls ``rdinp``
+    with its default for the input deck and for set files alike, folding every
+    token to lower case -- including filenames. A data file named ``Q1R.log``
+    is therefore looked up as ``q1r.log`` and not found, on any case-sensitive
+    filesystem. Keywords and symmetry labels are matched case-insensitively
+    here instead, which keeps existing decks working without breaking
+    mixed-case paths.
+
+    Parameters
+    ----------
+    line : str
+    lower : bool, optional
+        Fold tokens to lower case. Off by default.
 
     Returns
     -------
@@ -63,7 +72,7 @@ def tokenise(line, lower=True):
     return [token.lower() for token in tokens] if lower else tokens
 
 
-def _lines(path, lower=True):
+def _lines(path, lower=False):
     """Tokenised, non-empty, non-comment lines of a file."""
     with open(path, 'r') as handle:
         raw = handle.read().splitlines()
@@ -89,7 +98,7 @@ def _section(lines, index, name):
     body = []
     index += 1
     while index < len(lines):
-        if lines[index][0] == '$end':
+        if lines[index][0].lower() == '$end':
             return body, index + 1
         body.append(lines[index])
         index += 1
@@ -166,7 +175,7 @@ def read_set_file(path):
 
     for index, tokens in enumerate(_lines(path)):
         files.append(tokens[0])
-        if len(tokens) > 1 and tokens[1] == 'rm':
+        if len(tokens) > 1 and tokens[1].lower() == 'rm':
             try:
                 removed[index] = [int(value) for value in tokens[2:]]
             except ValueError:
@@ -210,7 +219,7 @@ def read(path):
     index = 0
     while index < len(lines):
         tokens = lines[index]
-        keyword = tokens[0]
+        keyword = tokens[0].lower()
 
         def argument(offset=1):
             """The value following ``keyword =``."""
@@ -269,11 +278,12 @@ def read(path):
             body, index = _section(lines, index, '$dip_sym')
             labels = ['', '', '']
             for line in body:
-                if len(line) < 2 or line[1] not in ('x', 'y', 'z'):
+                component = line[1].lower() if len(line) > 1 else ''
+                if component not in ('x', 'y', 'z'):
                     raise InputFileError(
                         f'Unknown dipole component: '
-                        f'{line[1] if len(line) > 1 else ""}')
-                labels['xyz'.index(line[1])] = line[0]
+                        f'{component}')
+                labels['xyz'.index(component)] = line[0]
             config.dipole_labels = labels
 
         elif keyword == '$q0_dipole':
@@ -298,7 +308,7 @@ def read(path):
             index += 1
 
         elif keyword == '$point_group':
-            config.point_group = argument()
+            config.point_group = argument().lower()
             index += 1
 
         elif keyword == '$weight':
@@ -319,7 +329,7 @@ def read(path):
             index += 1
 
         elif keyword == '$blockdiag_algorithm':
-            config.blockdiag_algorithm = argument()
+            config.blockdiag_algorithm = argument().lower()
             index += 1
 
         elif keyword == '$cartgrad':
@@ -331,7 +341,7 @@ def read(path):
             index += 1
 
         elif keyword == '$opfile':
-            config.operator_format = argument()
+            config.operator_format = argument().lower()
             index += 1
 
         elif keyword == '$opstates':
@@ -372,7 +382,7 @@ def _read_q0_energies(lines):
     any other keyword is looked at (``get_nsta_kdc``).
     """
     for index, tokens in enumerate(lines):
-        if tokens[0] == '$q0_ener':
+        if tokens[0].lower() == '$q0_ener':
             body, _ = _section(lines, index, '$q0_ener')
             energies = np.zeros(len(body))
             for line in body:

@@ -81,21 +81,21 @@ class TestCh3Aoforce:
         """
         np.testing.assert_allclose(
             data.masses,
-            [constants.NUM2MASS[6]] + [constants.NUM2MASS[1]] * 3)
+            [constants.active.mass('C')] + [constants.active.mass('H')] * 3)
 
     def test_zero_frequency_modes_are_dropped(self, data):
         """3N = 12 modes are printed; the 6 translations and rotations go."""
         assert data.nmodes == 6
 
     def test_frequencies(self, data):
-        wavenumbers = data.frequencies / constants.INVCM2EV
+        wavenumbers = data.frequencies / constants.active.INVCM2EV
         np.testing.assert_allclose(
             wavenumbers,
             [537.12, 1408.17, 1408.19, 3110.03, 3285.37, 3285.52],
             atol=1e-8)
 
     def test_frequencies_are_in_electron_volts(self, data):
-        assert data.frequencies[0] == pytest.approx(537.12 * constants.INVCM2EV)
+        assert data.frequencies[0] == pytest.approx(537.12 * constants.active.INVCM2EV)
 
     def test_modes_are_mass_weighted(self, data):
         """

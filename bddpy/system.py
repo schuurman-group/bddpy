@@ -20,13 +20,16 @@ from bddpy.symmetry import detect as _detect
 
 def _gram_schmidt(vectors):
     """
-    Orthonormalise the columns of a matrix by classical Gram-Schmidt.
+    Orthonormalise the columns of a matrix by modified Gram-Schmidt.
 
-    Reproduces BDD's ``nmortho`` (``ioqc/ioqc.f90:1964``) exactly, including
-    its use of a single unmodified pass rather than modified Gram-Schmidt or a
-    QR factorisation. The difference is immaterial for well-conditioned normal
-    modes but would show up in the last digits, and reproducing it keeps the
-    comparison against the Fortran clean.
+    Each overlap is taken against the partially orthogonalised vector rather
+    than the original, which is the numerically stable variant. BDD's
+    ``nmortho`` (``ioqc/ioqc.f90:1964``) does the same, so this is a faithful
+    translation rather than a change.
+
+    The one addition is the guard against a vanishing norm: BDD divides
+    unconditionally, so a linearly dependent set of modes silently yields
+    infinities rather than an error.
 
     Parameters
     ----------
@@ -41,7 +44,12 @@ def _gram_schmidt(vectors):
         for previous in range(column):
             overlap = result[:, column] @ result[:, previous]
             result[:, column] -= overlap * result[:, previous]
-        result[:, column] /= np.sqrt(result[:, column] @ result[:, column])
+        norm = np.sqrt(result[:, column] @ result[:, column])
+        if norm <= 0.0:
+            raise ValueError(
+                f'normal mode {column + 1} is linearly dependent on the '
+                f'preceding modes, so the set cannot be orthonormalised')
+        result[:, column] /= norm
     return result
 
 
@@ -287,7 +295,7 @@ class System:
     @property
     def coords_angstrom(self):
         """Reference geometry in Angstrom."""
-        return self.coords * constants.BOHR2ANG
+        return self.coords * constants.active.BOHR2ANG
 
     def coordinate_masses(self):
         """Masses repeated per Cartesian coordinate, shape ``(ncoo,)``."""
@@ -444,7 +452,7 @@ class System:
 
         with open(path, 'w') as handle:
             for index in range(self.nmodes):
-                wavenumbers = self.frequencies[index] / constants.INVCM2EV
+                wavenumbers = self.frequencies[index] / constants.active.INVCM2EV
                 handle.write(f'{self.natm}\n')
                 handle.write(f'Q{index + 1}, {labels[index]}, '
                              f'{wavenumbers:10.4f} cm-1\n')
@@ -465,7 +473,7 @@ class System:
             lines.append('')
             lines.append(self.mode_assignment.describe(
                 self.frame.group,
-                frequencies=self.frequencies / constants.INVCM2EV))
+                frequencies=self.frequencies / constants.active.INVCM2EV))
         return '\n'.join(lines)
 
 
@@ -486,7 +494,7 @@ def _transformation_matrices(modes, frequencies, masses):
     coonm : numpy.ndarray, shape (nmodes, ncoo)
     """
     coordinate_masses = np.repeat(np.asarray(masses, dtype=float), 3)
-    scale = constants.NM_SCALE * np.sqrt(
+    scale = constants.active.NM_SCALE * np.sqrt(
         np.outer(coordinate_masses, np.asarray(frequencies, dtype=float)))
 
     nmcoo = modes / scale

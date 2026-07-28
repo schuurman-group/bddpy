@@ -14,7 +14,7 @@ import os
 import numpy as np
 import pytest
 
-from bddpy import tolerances
+from bddpy import constants, tolerances
 from bddpy.io import graci_output, inputfile
 from bddpy.system import System
 from tests.fortran_dat import read as read_dat
@@ -31,8 +31,14 @@ def config():
 
 @pytest.fixture(scope='module')
 def system(config):
-    return System.from_hessian(os.path.join(CH3, config.freqfile),
-                              symmetry=False)
+    """
+    Built with BDD's constants, since everything here is compared against the
+    Fortran. BDDpy's default set uses current CODATA conversions and IUPAC
+    masses, which change the normal modes and hence the normal coordinates.
+    """
+    with constants.legacy():
+        yield System.from_hessian(os.path.join(CH3, config.freqfile),
+                                  symmetry=False)
 
 
 @pytest.fixture(scope='module')
