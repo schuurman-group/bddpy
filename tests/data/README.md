@@ -67,3 +67,19 @@ not independently tested by this case -- that is covered separately by the D3h
 correlation in `test_system.py`. What it does test independently is the mask
 logic: BDDpy derives the masks from XOR reductions over bit-string irreps,
 BDD multiplies characters out of a character table, and the two must agree.
+
+### `ch3/kdc_c2v.op.ref`, `ch3/kdc.op.ref`
+
+MCTDH operator files written by the Fortran `kdc.x` for the C2v and C1 decks.
+BDDpy must reproduce these byte for byte.
+
+### `ch3/kdc_c2v.sop.ref`, `ch3/kdc_c2v_opstates.sop.ref`
+
+MultiQD operator files for the C2v deck, the second with
+`$opstates = 1, 2, 4`. The reduced-state file is the one that pins the
+renumbering convention: parameter labels keep the original state indices while
+the operator terms number the selected states contiguously from one, so state 4
+appears as `E4` in its definition and `|3><3|` in its operator term.
+
+Regenerate by appending `$opfile = multiqd` (and optionally `$opstates`) to
+`kdc_c2v.inp` and re-running `kdc.x`.

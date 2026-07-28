@@ -263,3 +263,72 @@ def test_store_rejects_a_foreign_file(tmp_path):
 
     with pytest.raises(ValueError, match='not a BDDpy parameter file'):
         store.load(str(path))
+
+
+# ---------------------------------------------------------------------------
+# MultiQD
+# ---------------------------------------------------------------------------
+
+
+def test_multiqd_file_is_byte_identical(c2v, tmp_path):
+    from bddpy.operators import multiqd
+
+    _, _, _, model = c2v
+    written = tmp_path / 'test.sop'
+    with legacy_constants.legacy():
+        multiqd.write(model, str(written))
+
+    expected = open(os.path.join(CH3, 'kdc_c2v.sop.ref')).read()
+    assert written.read_text() == expected
+
+
+def test_multiqd_reduced_state_set_is_byte_identical(c2v, tmp_path):
+    """
+    ``$opstates`` selects a subset. The parameter labels keep the original
+    state indices while the operator terms renumber contiguously, so getting
+    either wrong produces a file that refers to undefined parameters.
+    """
+    from bddpy.operators import multiqd
+
+    _, _, _, model = c2v
+    written = tmp_path / 'test.sop'
+    with legacy_constants.legacy():
+        multiqd.write(model, str(written), states=[1, 2, 4])
+
+    expected = open(os.path.join(CH3, 'kdc_c2v_opstates.sop.ref')).read()
+    assert written.read_text() == expected
+
+
+def test_multiqd_renumbers_operator_terms_but_not_labels(c2v, tmp_path):
+    """The convention, pinned explicitly rather than only via byte identity."""
+    from bddpy.operators import multiqd
+
+    _, _, _, model = c2v
+    written = tmp_path / 'test.sop'
+    with legacy_constants.legacy():
+        multiqd.write(model, str(written), states=[1, 2, 4])
+    text = written.read_text()
+
+    # State 4 keeps its index in the parameter label...
+    assert 'E4   = ' in text
+    # ...but is the third state in the operator terms.
+    assert 'E4   * |3><3|' in text
+    # and no term may refer to a fourth state, since only three are present.
+    assert '|4><4|' not in text
+
+
+def test_mctdh_rejects_a_reduced_state_set(c2v, tmp_path):
+    from bddpy import operators
+
+    _, _, _, model = c2v
+    with pytest.raises(ValueError, match='requires every electronic state'):
+        operators.write(model, str(tmp_path / 'x.op'), fmt='mctdh',
+                        states=[1, 2])
+
+
+def test_unknown_operator_format_is_rejected(c2v, tmp_path):
+    from bddpy import operators
+
+    _, _, _, model = c2v
+    with pytest.raises(ValueError, match='unknown operator file format'):
+        operators.write(model, str(tmp_path / 'x'), fmt='nonsense')
