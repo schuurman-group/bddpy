@@ -223,6 +223,29 @@ class ValidationTolerances:
     comparing Hessian parsing against the Fortran.
     """
 
+    normal_coordinate: float = 1e-12
+    """
+    Absolute tolerance on the normal-mode coordinates of the ab initio points.
+
+    Not bit-for-bit, because the Cartesian-to-normal-mode transformation is
+    built by a different sequence of floating-point operations than BDD's, and
+    because the Gram-Schmidt dot products sum in a different order. Observed
+    agreement on the ch3 case is 2e-15, sub-ULP relative to the scale of the
+    matrices involved.
+
+    For perspective, the diabatic potentials that these coordinates label are
+    themselves quantised at 1e-6 Hartree by GRaCI's output formatting, so a
+    discrepancy at 1e-15 is nine orders of magnitude below the noise already
+    present in the data.
+    """
+
+    diabatic_potential: float = 0.0
+    """
+    Tolerance on the parsed diabatic potential matrices. Zero: these are
+    decimal values read from text by both codes, so they must agree exactly,
+    and any difference indicates a parsing error rather than rounding.
+    """
+
 
 #: Active thresholds. Mutate attributes to override globally.
 thresholds = Thresholds()

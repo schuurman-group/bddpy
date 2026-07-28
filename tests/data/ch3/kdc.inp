@@ -1,0 +1,26 @@
+$freqfile = aoforce.out
+
+$bdfiles = files.set
+ 
+$q0_ener
+ -39.669511     1
+ -39.435004     2
+ -39.408268     3
+ -39.408078     4
+ -39.387560     5
+ -39.362857     6
+ -39.362844     7
+$end
+    
+$point_group = c1 
+    
+$state_sym
+  A  1
+  A  2
+  A  3
+  A  4
+  A  5
+  A  6
+  A  7
+ $end
+    
