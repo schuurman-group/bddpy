@@ -1,0 +1,68 @@
+# BDDpy
+
+Construction of vibronic coupling (KDC) Hamiltonians from diabatic potential
+matrices obtained by block diagonalisation diabatisation.
+
+BDDpy is a pure-Python port of the [BDD](https://github.com/schuurman-group/BDD)
+Fortran package. It has no compiled dependencies: NumPy, SciPy and h5py only.
+
+It can be used in two ways:
+
+- **Standalone**, reading the same `$keyword` input files as the original
+  `kdc.x`, `displace.x`, `pltkdc.x` and `mergeop.x` programs.
+- **As a library**, with diabatic potential data passed in directly as arrays.
+  This is how [GRaCI](https://github.com/schuurman-group/graci) drives it.
+
+## Status
+
+Under active development. See `docs/port_plan.md` for the porting roadmap and
+the current phase.
+
+## Installation
+
+    pip install -e .
+
+## Standalone use
+
+    bdd-kdc pyrazine.inp
+
+## Library use
+
+```python
+import bddpy
+
+system = bddpy.System.from_hessian("freq.out")
+
+config = bddpy.KdcConfig(
+    order        = 4,
+    q0_energies  = e0,        # (nsta,)      Hartree
+    state_irreps = irreps,    # (nsta,)      bit-string irrep ids
+)
+
+data = bddpy.DiabaticData(
+    qvec    = qvec,           # (nmodes, ngeom)
+    diabpot = diabpot,        # (nsta, nsta, ngeom)  Hartree
+)
+
+model = bddpy.fit(system, config, data)
+model.write_operator("pyrazine.op", fmt="mctdh")
+```
+
+## Symmetry
+
+Irreducible representations of the eight supported abelian point groups (C1,
+Ci, C2, Cs, C2h, C2v, D2, D2h) are represented internally as bit strings using
+PySCF's `IRREP_ID_TABLE` convention, so that the direct product is a bitwise
+XOR and the totally symmetric irrep is zero. A term is symmetry-allowed iff the
+XOR of all participating irreps vanishes.
+
+Point groups and normal-mode symmetries are detected automatically, but the
+molecular orientation used is always reported explicitly and may be pinned,
+since Mulliken labels are orientation-dependent.
+
+## Numerical conventions
+
+BDDpy reproduces the numerical conventions of the Fortran BDD package,
+including its physical constants and thresholds, so that results may be
+validated against it. All thresholds and tolerances are collected in
+`bddpy.tolerances` and can be overridden at runtime.

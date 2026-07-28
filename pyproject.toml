@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=64", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bddpy"
+version = "0.1.0.dev0"
+description = "Construction of vibronic coupling Hamiltonians by block diagonalisation diabatisation"
+readme = "README.md"
+requires-python = ">=3.9"
+license = {text = "LGPL-3.0-or-later"}
+authors = [
+    {name = "Schuurman Group"},
+]
+dependencies = [
+    "numpy>=1.20",
+    "scipy>=1.7",
+    "h5py>=3.0",
+]
+
+[project.optional-dependencies]
+plot = ["matplotlib>=3.4"]
+test = ["pytest>=7.0"]
+
+[project.scripts]
+bdd-kdc = "bddpy.cli.kdc:main"
+bdd-displace = "bddpy.cli.displace:main"
+bdd-pltkdc = "bddpy.cli.pltkdc:main"
+bdd-mergeop = "bddpy.cli.mergeop:main"
+
+[tool.setuptools.packages.find]
+include = ["bddpy*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
