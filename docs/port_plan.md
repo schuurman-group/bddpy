@@ -478,98 +478,393 @@ contract. GRaCI only needs these four.
 
 ## 8. GRaCI integration
 
-### 8.1 New `Bdd` object
+### 8.1 The `Pbdd` object
 
-A `Bdd` class registered in `graci/core/params.py` (`valid_objs`, `kwords`),
-parsed from a `$bdd section` block like any other GRaCI object.
+A `Pbdd` class, registered in `graci/core/params.py` as a **postci** object. The
+name is for the *propagative* BDD, and leaves the existing
+`graci/interfaces/overlap/bdd.py` — which performs a single
+reference/displacement BDD step — undisturbed. Two modules called `bdd` would
+otherwise collide in `graci/io/chkpt.py`, which builds its `comp_objs` tuple by
+`getattr(globals()[obj_class.lower()], obj_class)` over `params.valid_objs`.
 
-Keywords:
+It is driven by one keyword:
 
 ```
-hessian_file      path to a supported Hessian/frequency file
-cut               1mode | 2mode | 2mode_ondiag
-stepsize          displacement increment, dimensionless normal coords
-npoints           points per direction
-order             1-mode Taylor order
-scf_label         template SCF section
-ci_label          template CI section
-opfile            mctdh | multiqd
-opstates          states to include
-weight, shifts, transformation, reexpand, blockdiag,
-blockdiag_algorithm, cartgrad, dipoles      (as kdc)
-point_group       optional override
-state_sym         optional override
-orientation       optional axis pinning (see §3.5)
-nproc             worker count for the cut pool
+reference = <dftmrci2 label>
 ```
 
-### 8.2 Flow
+so an input file is an ordinary DFT/MRCI(2) calculation at the reference
+geometry with a `$pbdd` section bringing up the rear. Nothing in the file is an
+inert template. That matters: the earlier `scf_label`/`ci_label` sketch needed
+template sections the driver had to be taught to skip, and `Driver.run` calls
+`mol_obj.run()` on every Molecule section before matching any of them, so a
+template Molecule with no usable geometry fails before the BDD object is
+reached at all.
 
-1. `Bdd` reads the Hessian, builds the `System`, detects the point group,
-   classifies mode symmetries.
-2. Generates the half-cut geometry sets (`bddpy.displace`).
-3. Runs the reference geometry Q0 first — this produces the reference
-   wavefunctions the P-BDD chains propagate from, and `q0_ener`.
-4. For each half-cut, replicates the template Molecule/Scf/CI objects per
-   geometry using the existing machinery in `graci/io/parse.py:555-586`,
-   chaining `guess_label` so the diabatisation propagates along the chain and
-   disabling `diabatic` at point 0.
-5. Harvests `ci_obj.diabpot` (per-irrep list of matrices,
-   `graci/methods/cimethod.py:443-459`) and the Cartesian coordinates from
-   each geometry, converting coordinates to normal-mode `Q` via `coonm`.
-   **No text parsing**, and at full double precision -- see trap 11.
-6. State irreps come from the Q0 calculation.
+The reference **must** be a `Dftmrci2`. Diabatisation of any kind is a
+DFT/MRCI(2) feature: `diabatic` and `adt_type` appear only in `dftmrci2_kword`,
+and `graci/methods/dftmrci.py` imports neither the BDD nor the QDPT interface.
+`check_input` rejects anything else unconditionally, without reference to
+`adt_type`.
 
-### 8.2.1 Confirmed against a worked example
+`get_postscf_objs` gains a `reference` branch alongside `couple_groups`,
+mirroring the way si_objs already check for `final_label` or `bra_label`.
 
-The existing `~/projects/ch3/bdd` calculation confirms this design is the one
-already being followed by hand:
+`adt_type` moves from `dftmrci2_kword` onto `Pbdd`. `diabatic` disappears as a
+user keyword entirely, since running a `$pbdd` section *is* the request to
+diabatise. Both remain attributes of the CI objects at run time — `Pbdd` sets
+them on the copies it makes — so nothing inside `dftmrci2.run` changes.
 
-* `graci/q0.inp` runs the reference geometry with `use_sym = True` and
-  per-irrep `nstates = [4 0 1 2]`, so **the electronic state symmetries are
-  already available from the Q0 run**. No user input is needed for them.
-* `graci/q1r.inp` and its siblings run each half-cut with `use_sym = False`,
-  `nstates = [7]`, `diabatic = True`, `adt_type = qdpt` -- symmetry off along
-  the cut, one GRaCI job per half-cut. Confirms the parallel unit.
-* Each half-cut checkpoint holds all of that cut's geometries as replicated
-  objects (`Dftmrci2.doublet1`, `Dftmrci2.doublet10`, ...), with the diabatic
-  potential stored per geometry as `NUMPY.diabpot.<irrep>.<block>`. Confirms
-  the harvest path, and gives the chkpt-based multi-node route of section 8.4
-  for free.
+### 8.2 Two run modes
 
-Note that the corresponding `kdc.inp` declares `$point_group = c1` with every
-state labelled `A`, discarding the symmetry information that the Q0 run
-already produced. Deriving both mode and state symmetries automatically
-removes that manual step and the opportunity for error in it.
-7. Assembles `DiabaticData`, calls `bddpy.fit`, writes `.op`/`.sop`, `.log`,
-   `.h5`.
+Exactly one of these is given; `check_input` errors if both or neither are set,
+which follows GRaCI's habit of exiting on ambiguous input rather than applying
+a silent precedence rule.
 
-### 8.3 Parallelism
+**`hessian_file`** — the full pipeline. BDDpy parses the Hessian, builds the
+`System`, generates the half-cuts, fits, and writes the operator file.
 
-Today's parallel unit is exactly one half-cut — one GRaCI run over a
-`q<n>r.xyz` / `q<n>l.xyz` file. That maps 1:1 onto a worker task, giving
-`2 × nmodes` independent tasks for a 1D scheme (plus the 2D cuts). Within a
-cut, points are necessarily serial: P-BDD is propagative, so the ADT at
-geometry *n* is built from the overlaps with *n−1*
-(`graci/interfaces/overlap/bdd.py:16-79`).
+**`path_file`** — a plain list of Cartesian geometries, run as a single path.
+There is no Hessian, so no normal modes, no **Q**, and therefore **no fit and no
+operator file**: the deliverable is the diabatic potential matrices along the
+path. Named `path_file` rather than `xyz_file` to avoid colliding with the
+`$molecule` keyword of that name, which means something different.
 
-Implementation follows the existing precedent in
-`graci/tools/parameterize.py:318-330` exactly:
+In both modes the `$molecule` reference geometry is always the head of the
+chain, re-run in C1 with diabatisation disabled at point 0.
 
-- `ProcessPoolExecutor` with `mp.get_context("spawn")` — spawn rather than
-  fork, given the OpenMP runtimes inside the compiled libs.
-- Each worker calls `libs.lib_load('bitci')` / `libs.lib_load('overlap')`.
-- Each worker `chdir`s into its own directory and sets its own
-  `PYSCF_TMPDIR`.
+BDDpy is not needed for the path mode at all. That is not currently exploited —
+the import is unconditional — but guarding it at the fit rather than at module
+import would let `path_file` runs work without BDDpy installed.
+
+### 8.3 Flow
+
+1. The reference `Dftmrci2` runs as an ordinary CI section, with `use_sym` on
+   and per-irrep `nstates`. This fixes the coordinate frame (§8.4) and supplies
+   the state symmetries, `q0_ener`, and every method setting the cuts inherit.
+2. `Pbdd` checks that the reference retained its wavefunctions and re-runs it if
+   not (§8.5).
+3. The Hessian is read, its geometry and normal modes are rotated into the
+   reference frame, and the point group is checked against PySCF's (§8.4).
+4. `bddpy.displace.generate` produces the half-cuts.
+5. Each cut is walked point by point (§8.6), in C1 with `nstates` flattened to
+   the reference total, `diabatic` on except at point 0.
+6. `ci_obj.diabpot` is harvested in memory from each point, with **Q** obtained
+   from `coonm` rather than re-derived from the geometries. No text parsing, and
+   full double precision — GRaCI's printed output quantises to six decimals,
+   about 1.4e-5 eV.
+7. State irreps are mapped from the reference onto the flat C1 list by
+   wavefunction overlap (§8.5).
+8. A `DiabaticData` is assembled and passed to `bddpy.fit`; outputs are written
+   per §8.9.
+
+Steps 1, 5 and 6 were confirmed against the hand-run `~/projects/ch3/bdd`
+calculation before any of this was designed. `graci/q0.inp` runs the reference
+with `use_sym = True` and `nstates = [4 0 1 2]`; `graci/q1r.inp` and its
+siblings run each half-cut with `use_sym = False`, `nstates = [7]`,
+`diabatic = True`, `adt_type = qdpt`. The first geometry in `q1r.xyz` is
+byte-identical to `q0.xyz`, which is why each cut re-runs the reference point
+for itself. The corresponding `kdc.inp` declares `$point_group = c1` with every
+state labelled `A`, discarding the symmetry the Q0 run had already produced —
+deriving both mode and state symmetries automatically removes that manual step
+and the opportunity for error in it.
+
+### 8.4 The coordinate frame
+
+Two frames are in play and they do not agree by default: the frequency
+program's and the GRaCI input geometry's.
+
+PySCF does **not** reorient the molecule when symmetry is on. `atom_coords()`
+returns the input geometry unchanged; the symmetry frame is recorded separately
+as `mol._symm_orig` and `mol._symm_axes`, and state irreps are assigned with
+respect to it. This was verified directly, on a CH3 geometry deliberately
+rotated and translated away from any canonical setting. It also explains why
+`Molecule.coords_updated()` is called nowhere: it can never fire.
+
+That convention is exactly BDDpy's `SymmetryFrame` — `(coords - origin) @
+axes.T`, rows of `axes` being the frame's basis vectors in the input frame. On
+the rotated CH3 test, PySCF's `_symm_orig` and BDDpy's independently detected
+origin agree to seven digits, and the axes differ only by a sign on two rows,
+which is a direction convention rather than an axis assignment and so cannot
+exchange B1 and B2.
+
+So the geometry never moves, and two consequences follow. The reference
+calculation and each cut's C1 point 0 sit at literally identical coordinates, so
+the `smo` concern of §8.5 does not arise there. And the only alignment needed is
+between the **Hessian file** and the GRaCI input geometry, which are independent
+files in unrelated frames: `Pbdd` matches them by atom order, aligns them
+(Kabsch), rotates the normal modes by the same rotation, and errors if the
+residual is not small.
+
+What does still matter is the irrep convention. Mulliken labels are
+orientation-dependent, state irreps come from PySCF's frame, mode irreps from
+BDDpy's, and the fit's symmetry masks are products of the two: if the two
+disagree on which axis is *x*, B1 and B2 exchange, masks are wrong, and
+parameters are silently zeroed or silently allowed. `Pbdd` therefore **pins**
+BDDpy to PySCF's frame, passing `mol._symm_axes` and `mol._symm_orig` through to
+`System.assign_symmetry`, rather than letting BDDpy detect its own and comparing
+afterwards. Comparison is the weaker option: for a symmetric or spherical top
+the in-plane axis choice is a search over degenerate candidates, so two correct
+implementations can legitimately disagree — and CH3, the reference system, is
+exactly that case.
+
+One wrinkle: PySCF does not guarantee a right-handed `_symm_axes`, and BDDpy
+requires one — on CH3 in its canonical orientation PySCF returns
+`diag(-1, 1, 1)`. `Pbdd` negates a row when the determinant is negative. That is
+safe rather than merely convenient: every operation of the eight abelian groups
+is diagonal in the symmetry frame, diagonal matrices commute with the sign flip,
+so the operations and every irrep character are unchanged. A sign flip changes
+the direction of an axis, not which axis is which, and so cannot exchange B1
+and B2.
+
+Pinning is safe because `assign_symmetry` verifies a supplied frame against the
+geometry and raises when an operation of the group fails to hold. BDDpy adopts
+PySCF's conventions deliberately to make this work: `bddpy/symmetry/irreps.py`
+uses PySCF's `IRREP_ID_TABLE` verbatim and `bddpy/symmetry/detect.py` follows
+`pyscf/symm/geom.py`. The group is checked against `mol_obj.topgroup`, which
+cannot tie; a mismatch is an error.
+
+### 8.5 State symmetries, by wavefunction overlap
+
+The reference runs with symmetry and per-irrep `nstates`; the cuts run in C1
+with one flat list. Recovering the irrep of each flat state by energy ordering
+is fragile wherever states are near-degenerate, so it is done by overlap
+instead.
+
+The existing primitives do not accept the pair directly: `overlap_st` exits when
+`bra_obj.n_irrep() != ket_obj.n_irrep()`, and `overlap()` indexes both objects
+with a single shared irrep. But nothing below them knows about symmetry —
+`overlap()` touches only `nmo`, `det_strings`, `vec_det` and `scf.mol.asym`, and
+`overlap_c` takes raw determinant bit strings, coefficient matrices and the MO
+overlap. So a C1 *view* of a symmetric object can be built directly:
+
+* concatenate `det_strings['adiabatic']` along axis 2 — `n_int` depends only on
+  `nmo` so the arrays are conformable, and determinants of different irreps are
+  disjoint by construction, so no deduplication is needed;
+* assemble `vec_det['adiabatic']` block-diagonally into
+  `(sum ndet, sum nstates)`, zero off-block.
+
+Calling `overlap()` on that view with `irrep=0` needs no Fortran changes, and
+the concatenation order *is* the flat-index to (irrep, root) table. Point 0 of
+any cut is already the C1 reference, so no additional calculation is required.
+
+This works only if both calculations sit at the same geometry **in the same
+frame**: `smo` comes from `intor_cross`, which is an overlap between basis
+functions at their actual positions, so two rotated copies produce numbers that
+are reduced and meaningless rather than an error. §8.4 is a prerequisite here,
+not an independent concern.
+
+One prerequisite on the reference: `extract_wf` fires only on
+`save_wf or diabatic`, so a plain reference run leaves `vec_det` as `None`.
+Postci objects run after every CI object, so `Pbdd` cannot set the flag
+retroactively — it detects `vec_det is None`, re-runs the reference with
+`save_wf = True`, and says so in the output.
+
+### 8.6 Walking a cut
+
+Points within a cut are necessarily serial: the diabatisation is propagative, so
+the ADT at geometry *n* is built from overlaps with *n-1*.
+
+Each point gets its **own copy** of the Molecule, Scf and CI objects, with an
+incremented label. Updating one object's geometry in place does not work: the
+chain is object-to-object in memory — `bdd.adt(guess, self)` reads the previous
+object's `vec_det` and `adt`, and `smo` is computed from both SCF objects' MOs —
+so point *n* needs point *n-1*'s CI **and** SCF objects alive and populated.
+Mutating in place destroys the reference before it is used, and overwrites
+`mrci_wfn`, orphaning the previous point's bitci scratch. Distinct labels also
+give one chkpt entry per geometry, as in the hand-run's `Dftmrci2.doublet1`,
+`doublet10`, ….
+
+`Pbdd` calls `mol.run()`, `scf.run()`, `eri_mo.run()` and `ci.run()` itself.
+The driver's inner loop is not reusable as it stands, because the AO→MO
+transformation lives in `Driver.run` rather than in `ci.run`. This duplicates
+logic that could drift from the driver and should be factored out eventually;
+doing it by hand is accepted for now.
+
+`Pbdd` also owns the lifetime of the determinant expansions. `dftmrci2.run`
+used to free the guess object's the moment it had diabatised, under a comment
+saying that this belonged in the diabatisation class once one existed; that is
+this class. Only the object walking the chain knows when a geometry is finished
+with — its successor must have been run *and* the diagnostics computed from it —
+so the release now lives in `Pbdd.walk_chain`. This is why `diabatic` and
+`adt_type` had to leave `dftmrci2_kword` rather than merely being discouraged:
+driving them by hand would now leak every geometry's expansions.
+
+Passing the previous SCF object directly also sidesteps `graci/io/parse.py`,
+where multi-geometry SCF guess chaining is disabled by `if i > 0 and False:`.
+That was introduced as commit `a0ac1f9`, "fixed typo parse.py" (2025-01-09),
+which is not what the commit did, and nobody presently knows why it is off.
+
+### 8.7 Chain diagnostics
+
+`adt = S^-1 (S S^T)^(1/2)` returns a well-formed matrix from a badly conditioned
+overlap, so a broken chain does not announce itself. Each step reports the
+smallest singular value of S and `|det S|`, warning below `overlap_warn`.
+
+It does **not** warn on `min |S_ii|`, though that is printed. Adiabatic states
+routinely exchange between neighbouring geometries, which sends `min |S_ii|` to
+zero while the state space is perfectly well described — that exchange is
+exactly what the diabatisation absorbs. On the CH3 test run `min |S_ii|` ranges
+over 0.00000–0.99936 across 24 steps while the smallest singular value never
+leaves 0.996–0.999; warning on the diagonal would have cried wolf on a third of
+them. Both singular measures are permutation-invariant and fall only when a
+state genuinely enters or leaves the window.
+
+Point 0 of every chain is separately checked against the reference calculation,
+which is the precondition for §8.5: it confirms the flattening kept the same
+set of states. The tolerance is loose (`ener_tol`, 1e-3 Hartree) because the
+reference runs with symmetry and the chain in C1, so their reference spaces are
+selected differently — on CH3/cc-pVDZ they differ by 5e-5 Hartree.
+
+### 8.8 Keywords
+
+| keyword | type / default | notes |
+|---|---|---|
+| `label` | str | |
+| `reference` | str, required | must resolve to a `Dftmrci2` |
+| `hessian_file` | str, `None` | mode 1 |
+| `path_file` | str, `None` | mode 2 |
+| `adt_type` | `qdpt` \| `bdd`, `qdpt` | matches `Dftmrci2`'s own default |
+| `norm_thresh` | float, 0.999 | presently hardcoded in `overlap/bdd.py` |
+| `det_thresh` | float, 1e-6 | presently hardcoded in `overlap/bdd.py` |
+| `overlap_warn` | float | §8.7 |
+| `cut_scheme` | `1mode` \| `2mode` \| `2mode_ondiag`, `1mode` | |
+| `stepsize` | float, 0.5 | |
+| `npoints` | int, 10 | per direction |
+| `diag_order` | list, `[6, 2]` | on-diagonal elements of **W** |
+| `offdiag_order` | list, `[6, 2]` | off-diagonal elements of **W** |
+| `weight` | float, `None` | |
+| `reexpand` | int, `None` | |
+| `blocks` | list of lists, `None` | |
+| `blockdiag_algorithm` | `svd` \| `invsqrt`, `svd` | |
+| `cartgrad` | bool, `False` | |
+| `point_group` | str, `None` | override |
+| `state_irreps` | list, `None` | override; the escape hatch for §8.5 |
+| `op_file` | str, `None` | MCTDH |
+| `sop_file` | str, `None` | MultiQD |
+| `opstates` | list, `None` | |
+| `h5_file` | str, `None` | §8.9 |
+| `print_potentials` | bool, `False` | §8.9 |
+| `print_couplings` | bool, `False` | §8.9 |
+
+The cut and fit keywords apply to `hessian_file` mode only; `check_input`
+rejects them in path mode rather than ignoring them.
+
+`diag_order` and `offdiag_order` replace kdc's single `$order`, and each is a
+list over expansion dimensionality: `[6, 2]` is sixth order in the one-mode
+terms and bilinear in the two-mode terms. Splitting on-diagonal from
+off-diagonal costs nothing — `coeff1` is already
+`(nmodes, nsta, nsta, order)` and `masks.build` already produces a boolean of
+that shape, so a per-block order cap is a condition added to the mask builder,
+with no change to array shapes, the design matrices or the solvers.
+
+A scalar is shorthand for one-mode terms only: `diag_order = 6` means `[6, 0]`.
+
+Element 1 is restricted to `{0, 2}`. A value of 1 is accepted and normalised to
+0, since a term linear in two modes is a one-mode term and so 1 requests
+nothing 0 does not. 0 is useful in its own right, giving inter-state coupling
+with no bilinear part. Anything above 2 is **rejected**, and the message must
+say why it is rejected: `displace._build` displaces both modes of a 2-mode cut
+identically, so the whole two-mode data set lies on the line Q_a = Q_b, where
+Q_a^m Q_b^n contributes q^(m+n) and terms of equal total degree are
+indistinguishable. Bilinear is fittable only because degree 2 has exactly one
+two-mode term. Degree 3 has two, and an anti-diagonal cut (Q_a = -Q_b) would
+separate them — the diagonal gives their sum and the anti-diagonal their
+difference. Degree 4 has three terms and those two cuts give only two
+equations, so it needs a genuine 2D grid. Rejecting rather than fitting matters
+because the underdetermined case does not fail: it returns an arbitrary split
+between coefficients that looks entirely reasonable.
+
+The check belongs in GRaCI's `check_input`, so it fires at parse time rather
+than after every CI calculation has run, mirrored in `KdcConfig.validate` for
+standalone use.
+
+**Deliberately not exposed in the first pass:** `shifts`, `transformation`,
+dipoles (`q0_dipole`, `dipole_labels`), point removal, a mode subset, and
+per-mode `stepsize`/`npoints`. The first two are `nsta x nsta` matrices and
+`parse.py`'s nested-list syntax makes them unpleasant past a handful of states;
+the rest are control nobody has yet wanted. BDDpy retains all of them, so
+exposing any later is a keyword addition rather than new capability. `axes` is
+not exposed at all, since §8.4 pins it. Dipole fitting, when it returns, is
+qdpt-only: diabatic densities are built only for that `adt_type`.
+
+### 8.9 Output
+
+Naming a file selects its writer, so kdc's `operator_format` never surfaces as a
+keyword: `op_file` writes MCTDH, `sop_file` writes MultiQD, and setting both
+writes both.
+
+`h5_file` calls `bddpy.io.store.save`, which writes `model`, `system`, `data`
+and `config` groups in one file. This is what serves users who want to fit
+functional forms of their own: the `data` group holds `qvec` and `diabpot` as
+datasets, and `system` carries `modes`, `frequencies` and `nmcoo`, which is
+enough to transform back to Cartesians. In path mode `data` and `system` are
+written and `model` is not.
+
+`print_potentials` and `print_couplings` dump the harvested surfaces as text,
+one file per cut, with the two half-cuts joined into a single curve running
+through the reference geometry. Energies are in eV relative to the reference
+ground state, and where a model was fitted its values are written alongside the
+ab initio ones, so the residual is visible per point and the symmetry masks are
+visible as exact zeros in the fitted column. These are for plotting and for
+fitting functional forms of one's own; `bddpy.plot` remains available for
+post-hoc work against the `.h5`.
+
+**The expansion origin comes from point 0 of the first chain, not from the
+reference calculation.** Both sit at the same geometry, but the reference runs
+with symmetry and the chains in C1, and their reference spaces are selected
+differently — 4.6e-5 Hartree apart on CH3/cc-pVDZ. Using the reference energies
+as `q0_energies` puts that difference between the expansion origin and every
+point being expanded about it: on the test case it inflated the fit RMSD from
+1.8e-5 eV to 5.8e-4 eV, a factor of 32, purely as a systematic offset. The
+reference calculation supplies the state symmetries; the energies come from the
+same C1 calculations the potentials do.
+
+Diabatic potentials also go to the GRaCI chkpt file. They are stored as a dict
+of NumPy arrays, which `chkpt.render_dict` gives their own datasets, in
+`DiabaticData`'s geometry-last layout — `qvec` is `(nmodes, ngeom)` and
+`diabpot` is `(nsta, nsta, ngeom)` — so nothing is transposed on the way in or
+out. No BDDpy objects may be held as attributes of `Pbdd`: `chkpt.write` walks
+`__dict__`, dispatches on type, and `sys.exit`s on anything it cannot
+JSON-encode, which would end the run after all the expensive work was done.
+
+### 8.10 Parallelism (follow-up)
+
+The natural parallel unit is one half-cut, giving `2 x nmodes` independent tasks
+for a 1D scheme plus the 2D cuts. Points within a cut are serial (§8.6). The
+first pass runs cuts serially; the pool follows the precedent in
+`graci/tools/parameterize.py`:
+
+- `ProcessPoolExecutor` with `mp.get_context("spawn")` — spawn rather than fork,
+  given the OpenMP runtimes inside the compiled libraries;
+- each worker calls `libs.lib_load('bitci')` / `libs.lib_load('overlap')`;
+- each worker `chdir`s into its own directory and sets its own `PYSCF_TMPDIR`;
 - `OMP_NUM_THREADS` divided across workers to avoid oversubscription.
 
-### 8.4 Multi-node (follow-up)
+### 8.11 Multi-node (follow-up)
 
-A single input file confines the run to one node. Since the BDDpy API takes
-in-memory arrays, it does not care where they came from, so a *harvest* mode
-recovers multi-node use at low cost: cuts run as independent GRaCI jobs
-writing chkpt files, then a BDD-only run collects `diabpot` from the chkpts
-and fits. Same API, populated from disk. Build after the in-memory path works.
+A single input file confines a run to one node. Since the BDDpy API takes
+in-memory arrays and does not care where they came from, a *harvest* mode
+recovers multi-node use cheaply: cuts run as independent GRaCI jobs writing
+chkpt files, then a `Pbdd`-only run collects `diabpot` from the chkpts and fits.
+Same API, populated from disk. Writing one chkpt per cut from the start — which
+falls out of each worker having its own directory — makes this nearly free, and
+gives per-cut restart in the meantime.
+
+### 8.12 What this needs from BDDpy
+
+Two changes. The per-block order caps in `bddpy.fitting.masks.build` for
+`diag_order` / `offdiag_order`, with matching validation in
+`KdcConfig.validate`; and an `origin` passthrough on `System.assign_symmetry`
+and `System.from_hessian`, which presently reach `frame_from_axes` without one
+and so assume the symmetry origin sits at the coordinate origin. Since PySCF
+leaves the geometry where it found it (§8.4), a pinned frame generally needs a
+non-zero origin. Everything else is existing capability — `KdcConfig.axes`
+already accepts a pinned frame, `DiabaticData` is documented as something GRaCI
+populates directly, `displace.generate`'s signature is already the one `Pbdd`
+calls, and `store.save` already writes the output file. The remaining gap is
+Hessian formats: only Turbomole `aoforce` is ported, and the other four parsers
+still raise `NotImplementedError`.
 
 ---
 
@@ -660,15 +955,18 @@ Cut generation, pure-Python plotting, operator merging, the four entry points.
 *Checkpoint*: standalone BDDpy fully replaces the Fortran executables.
 
 **Phase 8 — GRaCI integration**
-`Bdd` object, keyword parsing, geometry generation, the cut pool, harvest of
-`ci_obj.diabpot`, end-to-end run.
+`Pbdd` object, keyword parsing and validation, the frame rotation and its
+symmetry checks, the reference re-run, the C1 view used for state mapping,
+serial cut walking, harvest of `ci_obj.diabpot`, and the output writers. On the
+BDDpy side, the per-block order caps in `masks.build`. Cuts run serially.
 *Checkpoint*: a single GRaCI input file produces an operator file matching the
-one from the current multi-step workflow.
+one from the current multi-step workflow on `~/projects/ch3/bdd`.
 
 **Phase 9 — follow-ups**
-Multi-node harvest mode; extended atomic mass table; CODATA constants;
-batched/vectorised fitting. Each separately validated, since each changes
-numbers.
+The cut pool (§8.10) and multi-node harvest mode (§8.11); the keywords held back
+in §8.8; the remaining four Hessian parsers; extended atomic mass table; CODATA
+constants; batched/vectorised fitting. Each separately validated, since each
+changes numbers.
 
 ---
 
@@ -680,3 +978,15 @@ numbers.
    `$reexpand` would let one system cover most of the matrix.
 3. Repository name and location for BDDpy.
 4. Whether the Fortran BDD repo gets archived or kept buildable long-term.
+5. Why multi-geometry SCF guess chaining is disabled in `graci/io/parse.py`
+   (§8.6). `Pbdd` does not depend on it, but the reason is unknown.
+6. A `check_input`-time threshold for `overlap_warn` (§8.7). The diagnostic is
+   defined; the default value is not.
+7. Example Hessian files for the four unported parsers.
+8. `graci/io/parse.py`'s `replicate_sections` binds `misc_objs` to
+   `params.valid_objs` without copying and then calls `.remove()` on it, so a
+   multi-geometry run empties the global list — 11 entries down to 1. Every
+   later `type(x).__name__ in params.valid_objs` test therefore changes
+   behaviour, including the `copy()` methods of Scf and the interaction
+   objects. Pre-existing and unrelated to Phase 8, which forbids multi-geometry
+   references, but it affects the hand-run workflow BDDpy is validated against.
