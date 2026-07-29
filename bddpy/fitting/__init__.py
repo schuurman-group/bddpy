@@ -48,7 +48,14 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
     """
     nsta = config.nsta
     nmodes = system.nmodes
+
+    # Separate on- and off-diagonal orders, when asked for, share one array:
+    # coeff1 is sized by the larger one-mode order and the mask does the rest.
     order = config.order
+    requested = [r for r in (config.diag_order, config.offdiag_order)
+                 if r is not None]
+    if requested:
+        order = max(int(r[0]) for r in requested)
 
     q0 = np.asarray(config.q0_energies, dtype=float)
     q0_off = np.zeros((nsta, nsta))
@@ -188,7 +195,9 @@ def _build_masks(system, config, order):
         dipole_irreps = _ir.irrep_ids(system.frame.group, config.dipole_labels)
 
     return _masks.build(state_irreps, system.mode_irreps, order,
-                        dipole_irreps=dipole_irreps)
+                        dipole_irreps=dipole_irreps,
+                        diag_order=config.diag_order,
+                        offdiag_order=config.offdiag_order)
 
 
 def fit_one_mode(coeff1, data, one_mode, q0, q0_off, order,

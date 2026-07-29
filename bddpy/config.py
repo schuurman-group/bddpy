@@ -94,6 +94,15 @@ class KdcConfig:
     q0_energies: np.ndarray
     order: int = 6
 
+    #: ``[one-mode order, two-mode order]`` for the on- and off-diagonal
+    #: elements of W. When either is given, terms above the requested order
+    #: are masked out and :attr:`order` is taken as the larger of the two
+    #: one-mode orders. The two-mode entry must be 0 or 2: a diagonal 2D cut
+    #: samples only the line Q_a = Q_b, where terms of equal total degree are
+    #: indistinguishable, so only the bilinear term is determined by it.
+    diag_order: object = None
+    offdiag_order: object = None
+
     freqfile: str = ''
     bdfiles: list = dataclasses.field(default_factory=list)
     removed_points: dict = dataclasses.field(default_factory=dict)
@@ -236,6 +245,26 @@ class KdcConfig:
                     f'the $transformation matrix is not orthogonal: the '
                     f'largest deviation of U^T U from the identity is '
                     f'{deviation:.3e}')
+
+        for name in ('diag_order', 'offdiag_order'):
+            requested = getattr(self, name)
+            if requested is None:
+                continue
+            if len(requested) != 2:
+                raise ConfigError(
+                    f'{name} takes [one-mode order, two-mode order], got '
+                    f'{list(requested)}')
+            if int(requested[0]) < 1:
+                raise ConfigError(
+                    f'{name}: the one-mode order must be at least 1')
+            if int(requested[1]) not in (0, 2):
+                raise ConfigError(
+                    f'{name}: the two-mode order must be 0 or 2, got '
+                    f'{int(requested[1])}. The 2-mode cuts displace both '
+                    f'modes equally, so they sample only the line '
+                    f'Q_a = Q_b, where terms of equal total degree are '
+                    f'indistinguishable; only the bilinear term is '
+                    f'determined by that data.')
 
         if self.reexpand is not None:
             if not 1 <= self.reexpand <= nsta:

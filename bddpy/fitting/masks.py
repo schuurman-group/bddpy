@@ -82,7 +82,8 @@ class SymmetryMasks:
         return result
 
 
-def build(state_irreps, mode_irreps, order, dipole_irreps=None):
+def build(state_irreps, mode_irreps, order, dipole_irreps=None,
+          diag_order=None, offdiag_order=None):
     """
     Build the symmetry masks.
 
@@ -97,6 +98,14 @@ def build(state_irreps, mode_irreps, order, dipole_irreps=None):
     dipole_irreps : array_like of int, shape (3,), optional
         Bit-string irreps of the x, y and z dipole components. When given, the
         dipole masks are built too.
+    diag_order, offdiag_order : sequence of int, optional
+        ``[one-mode order, two-mode order]`` for the on- and off-diagonal
+        elements of the diabatic potential matrix respectively. Terms above
+        the requested order are masked out, so the two blocks can be expanded
+        to different orders without changing any array shape: ``order`` still
+        sets the extent of ``coeff1``. The two-mode entry is 0 or 2, a
+        diagonal 2D cut being unable to determine anything beyond the single
+        bilinear term.
 
     Returns
     -------
@@ -126,6 +135,24 @@ def build(state_irreps, mode_irreps, order, dipole_irreps=None):
     # A mode with itself is a Q**2 term, which lives in coeff1 at order two.
     diagonal = np.arange(nmodes)
     coeff2[diagonal, diagonal, :, :] = False
+
+    # Requested expansion orders, applied separately to the on- and
+    # off-diagonal elements of W. Masking rather than reshaping keeps every
+    # array the same shape whatever orders are asked for.
+    if diag_order is not None or offdiag_order is not None:
+        on_diag = np.eye(nsta, dtype=bool)
+        blocks = ((on_diag, diag_order), (~on_diag, offdiag_order))
+
+        for selector, requested in blocks:
+            if requested is None:
+                continue
+            one_mode, two_mode = int(requested[0]), int(requested[1])
+
+            above = orders > one_mode
+            coeff1[:, selector, :] &= ~above[None, None, :]
+
+            if two_mode == 0:
+                coeff2[:, :, selector] = False
 
     # A 2D cut is needed for any mode pair with at least one allowed coefficient.
     cut = coeff2.any(axis=(2, 3))

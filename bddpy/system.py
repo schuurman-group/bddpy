@@ -175,7 +175,7 @@ class System:
 
     @classmethod
     def from_hessian(cls, path, fmt=None, point_group=None, axes=None,
-                     symmetry=True):
+                     origin=None, symmetry=True):
         """
         Build a system from a quantum chemistry frequency calculation.
 
@@ -191,6 +191,8 @@ class System:
             Pin the symmetry frame orientation. Requires ``point_group``.
             Supplying this is the safe choice when irrep labels come from
             elsewhere, since Mulliken labels are orientation-dependent.
+        origin : array_like, shape (3,), optional
+            Symmetry origin of the pinned frame, in Angstrom.
         symmetry : bool, optional
             Whether to run the symmetry analysis at all. Set False for a plain
             C1 treatment.
@@ -201,10 +203,10 @@ class System:
         """
         data = _hessian.read(path, fmt=fmt)
         return cls.from_hessian_data(data, point_group=point_group, axes=axes,
-                                     symmetry=symmetry)
+                                     origin=origin, symmetry=symmetry)
 
     @classmethod
-    def from_hessian_data(cls, data, point_group=None, axes=None,
+    def from_hessian_data(cls, data, point_group=None, axes=None, origin=None,
                           symmetry=True):
         """Build a system from an already-parsed :class:`~bddpy.hessian.HessianData`."""
         system = cls.from_arrays(
@@ -218,7 +220,8 @@ class System:
         )
         system.program_mode_labels = list(data.mode_labels)
         if symmetry:
-            system.assign_symmetry(point_group=point_group, axes=axes)
+            system.assign_symmetry(point_group=point_group, axes=axes,
+                                   origin=origin)
         return system
 
     @classmethod
@@ -368,7 +371,8 @@ class System:
 
     # -- symmetry -----------------------------------------------------------
 
-    def assign_symmetry(self, point_group=None, axes=None, symmetrise=True):
+    def assign_symmetry(self, point_group=None, axes=None, origin=None,
+                        symmetrise=True):
         """
         Detect the point group and assign every normal mode to an irrep.
 
@@ -385,6 +389,12 @@ class System:
             frame is verified against the geometry and a mismatch is an error,
             since a wrong orientation would silently change which coupling
             coefficients are allowed.
+        origin : array_like, shape (3,), optional
+            Symmetry origin of the pinned frame, in Angstrom. Defaults to the
+            coordinate origin, which is only right if the geometry happens to
+            be centred there. A caller pinning a frame computed elsewhere --
+            PySCF's ``mol._symm_orig``, say -- must pass the matching origin,
+            since PySCF leaves the geometry in the frame it was given.
         symmetrise : bool, optional
             Whether to symmetry-adapt degenerate blocks whose modes are not
             already symmetry-adapted.
@@ -401,7 +411,7 @@ class System:
             if point_group is None:
                 raise ValueError('axes requires point_group to be given too')
             frame = _detect.frame_from_axes(
-                _ir.abelian_subgroup(point_group), axes)
+                _ir.abelian_subgroup(point_group), axes, origin=origin)
             failing = _detect.verify_frame(frame, angstrom, self.numbers)
             if failing:
                 raise ValueError(
