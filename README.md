@@ -1,9 +1,9 @@
-# BDDpy
+# bddpy
 
 Construction of vibronic coupling (KDC) Hamiltonians from diabatic potential
 matrices obtained by block diagonalisation diabatisation.
 
-BDDpy is a pure-Python port of the [BDD](https://github.com/schuurman-group/BDD)
+bddpy is a pure-Python port of the [BDD](https://github.com/schuurman-group/BDD)
 Fortran package. It has no compiled dependencies: NumPy, SciPy and h5py only.
 
 It can be used in two ways:
@@ -71,7 +71,7 @@ since Mulliken labels are orientation-dependent.
 
 ## Numerical conventions
 
-BDDpy uses current CODATA conversion factors and IUPAC standard atomic weights,
+bddpy uses current CODATA conversion factors and IUPAC standard atomic weights,
 with derived quantities computed from their definitions. It deliberately does
 **not** reproduce the constants hard-coded in the Fortran BDD package, two of
 which are wrong:
