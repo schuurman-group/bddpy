@@ -90,6 +90,26 @@ def _resolve(scheme):
             f'{", ".join(sorted(set(SCHEMES.values())))}') from None
 
 
+def _per_mode(value, nmodes, name):
+    """
+    Broadcast a scalar, or check a per-mode sequence, to one value a mode.
+
+    A large molecule usually wants the same value everywhere except for a
+    handful of modes, so both forms have to be accepted.
+    """
+    array = np.atleast_1d(np.asarray(value))
+
+    if array.size == 1:
+        return np.full(nmodes, array.item())
+
+    if array.size != nmodes:
+        raise ValueError(
+            f'{name} has {array.size} entries but there are {nmodes} '
+            f'modes; give one value or one per mode')
+
+    return array
+
+
 def generate(system, scheme='1mode', step=0.5, npoints=10, masks=None):
     """
     Generate the displaced geometries for a cut scheme.
@@ -101,9 +121,14 @@ def generate(system, scheme='1mode', step=0.5, npoints=10, masks=None):
         One of :data:`SCHEMES`.
     step : float
         Displacement increment in dimensionless normal coordinates.
-    npoints : int
+    step : float or sequence
+        Displacement increment. A scalar applies to every mode; a sequence
+        gives one value per mode.
+    npoints : int or sequence
         Number of displaced points in each direction, so each half-cut holds
-        ``npoints + 1`` geometries counting the reference.
+        ``npoints + 1`` geometries counting the reference. A scalar applies
+        to every mode; a sequence gives one value per mode. A cut through
+        two modes takes the smaller of their values.
     masks : bddpy.fitting.masks.SymmetryMasks, optional
         Required for the two-dimensional schemes, which use the symmetry masks
         to decide which mode pairs need a cut. Without them every pair is
@@ -117,7 +142,10 @@ def generate(system, scheme='1mode', step=0.5, npoints=10, masks=None):
 
     if step <= 0.0:
         raise ValueError(f'the step size must be positive, got {step}')
-    if npoints < 1:
+    steps   = _per_mode(step,    system.nmodes, 'step')
+    npoints = _per_mode(npoints, system.nmodes, 'npoints')
+
+    if npoints.min() < 1:
         raise ValueError(f'at least one point per direction is needed, '
                          f'got {npoints}')
 
@@ -129,7 +157,13 @@ def generate(system, scheme='1mode', step=0.5, npoints=10, masks=None):
     cuts = []
     for modes in pairs:
         for direction in ('r', 'l'):
-            cuts.append(_build(system, modes, direction, step, npoints))
+            # a cut through more than one mode takes the smaller of
+            # their settings, since the points belong to the cut rather
+            # than to either mode
+            cut_step = float(min(steps[m] for m in modes))
+            cut_npts = int(min(npoints[m] for m in modes))
+            cuts.append(_build(system, modes, direction,
+                               cut_step, cut_npts))
     return cuts
 
 
@@ -177,13 +211,12 @@ def write_cut(cut, system, path, comment=' '):
 
     For each geometry: an atom count, a comment line, then one line per atom.
 
-    The comment line **must not** carry a description of the geometry, however
-    useful that would be. GRaCI's multi-geometry xyz reader keeps every line
-    with more than one whitespace-separated token and treats it as an atom
-    (``graci/io/parse.py:654``), so anything more than a single word there is
-    parsed as a coordinate and corrupts the geometry silently. The default is a
-    single space, which is what Fortran's list-directed ``write(unit,*)``
-    produces and what GRaCI discards.
+    The comment line may say anything. It used not to be safe: GRaCI's
+    multi-geometry reader kept every line with more than one whitespace-
+    separated token and treated it as an atom, so a description was read as a
+    coordinate. That reader now parses the format as specified, skipping the
+    comment by position, so the default here is only a convention -- a single
+    space, which is what Fortran's list-directed ``write(unit,*)`` produces.
     """
     with open(path, 'w') as handle:
         for point in range(cut.npoints):
