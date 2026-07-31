@@ -211,6 +211,13 @@ def write_cut(cut, system, path, comment=' '):
 
     For each geometry: an atom count, a comment line, then one line per atom.
 
+    Parameters
+    ----------
+    comment : str or sequence of str
+        A single string is repeated on every geometry; a sequence gives one
+        per geometry, which is how a caller tags each point with which
+        displacement it is.
+
     The comment line may say anything. It used not to be safe: GRaCI's
     multi-geometry reader kept every line with more than one whitespace-
     separated token and treated it as an atom, so a description was read as a
@@ -218,10 +225,19 @@ def write_cut(cut, system, path, comment=' '):
     comment by position, so the default here is only a convention -- a single
     space, which is what Fortran's list-directed ``write(unit,*)`` produces.
     """
+    if isinstance(comment, str):
+        comments = [comment] * cut.npoints
+    else:
+        comments = list(comment)
+        if len(comments) != cut.npoints:
+            raise ValueError(
+                f'given {len(comments)} comments for {cut.npoints} '
+                f'geometries')
+
     with open(path, 'w') as handle:
         for point in range(cut.npoints):
             handle.write(f'{system.natm}\n')
-            handle.write(f'{comment}\n')
+            handle.write(f'{comments[point]}\n')
             for atom in range(system.natm):
                 values = cut.coords[point, atom]
                 handle.write(f'{system.labels[atom]:2s}' +
