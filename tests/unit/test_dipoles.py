@@ -72,7 +72,7 @@ class TestRecovery:
 
     def test_recovers_the_generating_coefficients(self, case):
         _, data, truth, _, order = case
-        one_mode, _, _ = indices.classify(data.qvec)
+        one_mode, _, _, _origin = indices.classify(data.qvec)
         fitted = fit_one_mode_dipole(data, one_mode, order)
 
         for power, array in truth.items():
@@ -105,7 +105,7 @@ class TestRecovery:
             diabdip=_dipole_data(nsta, nmodes, truth, qvec,
                                  np.zeros((nsta, nsta, 3))))
 
-        one_mode, _, _ = indices.classify(plain.qvec)
+        one_mode, _, _, _origin = indices.classify(plain.qvec)
         fitted = fit_one_mode_dipole(plain, one_mode, order)
 
         assert fitted[1][0, 0, 0, 0] == pytest.approx(0.4, abs=1e-8)
@@ -133,7 +133,7 @@ class TestRecovery:
                             diabpot=np.zeros((nsta, nsta, qvec.shape[1])),
                             diabdip=dipoles)
 
-        one_mode, _, _ = indices.classify(data.qvec)
+        one_mode, _, _, _origin = indices.classify(data.qvec)
         fitted = fit_one_mode_dipole(data, one_mode, order)
 
         for array in fitted.values():
@@ -141,7 +141,7 @@ class TestRecovery:
 
     def test_matrices_are_symmetric(self, case):
         _, data, _, _, order = case
-        one_mode, _, _ = indices.classify(data.qvec)
+        one_mode, _, _, _origin = indices.classify(data.qvec)
         fitted = fit_one_mode_dipole(data, one_mode, order)
 
         for power in (1, 3, 4):
@@ -151,7 +151,7 @@ class TestRecovery:
     def test_data_without_dipoles_is_rejected(self, case):
         _, data, _, _, order = case
         plain = DiabaticData(qvec=data.qvec, diabpot=data.diabpot)
-        one_mode, _, _ = indices.classify(plain.qvec)
+        one_mode, _, _, _origin = indices.classify(plain.qvec)
 
         with pytest.raises(ValueError, match='no diabatic dipole'):
             fit_one_mode_dipole(plain, one_mode, order)

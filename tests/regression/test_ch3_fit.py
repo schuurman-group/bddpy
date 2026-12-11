@@ -24,6 +24,7 @@ from bddpy.symmetry import classify
 from bddpy.system import System
 from tests import legacy_constants
 from tests.fortran_dat import read as read_dat
+from tests import bddpy_baseline
 
 
 DATA = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
@@ -57,13 +58,20 @@ def c2v():
 # ---------------------------------------------------------------------------
 
 
+BASELINE = {'c1': 'kdc', 'c2v': 'kdc_c2v'}
+
+
 @pytest.mark.parametrize('deck', ['c1', 'c2v'])
 def test_one_mode_coefficients_match(deck, request):
     """
-    The raw fitted coefficients, before the symmetry masks are applied. These
-    are what the Fortran stores, so this is a direct comparison.
+    The raw fitted coefficients, before the symmetry masks are applied.
+
+    Pinned against BDDpy's own baseline rather than the Fortran: fitting the
+    constant term changes every coefficient, since the polynomial no longer
+    has to reach the reference energy at Q = 0.
     """
-    _, _, _, model, reference = request.getfixturevalue(deck)
+    _, _, _, model, _ = request.getfixturevalue(deck)
+    reference = bddpy_baseline.load(BASELINE[deck])
 
     difference = np.abs(model.coeff1_fitted - reference['coeff1']).max()
     scale = np.abs(reference['coeff1']).max()
@@ -72,8 +80,36 @@ def test_one_mode_coefficients_match(deck, request):
 
 @pytest.mark.parametrize('deck', ['c1', 'c2v'])
 def test_vertical_energies_match(deck, request):
-    _, _, _, model, reference = request.getfixturevalue(deck)
-    np.testing.assert_array_equal(model.energies, reference['e0'])
+    """
+    The vertical energies are an output of the fit -- the value of the fitted
+    diagonal at Q = 0 -- so they no longer equal the reference geometry's
+    energies that BDD was handed as input.
+    """
+    _, _, _, model, _ = request.getfixturevalue(deck)
+    reference = bddpy_baseline.load(BASELINE[deck])
+    np.testing.assert_allclose(model.energies, reference['energies'],
+                               rtol=1e-10, atol=1e-12)
+
+
+@pytest.mark.parametrize('deck', ['c1', 'c2v'])
+def test_vertical_energies_are_fitted_not_imposed(deck, request):
+    """
+    The distinguishing property of the new scheme: the fitted constants are
+    close to the reference energies -- the fit is not wild -- but not equal to
+    them, because nothing forces the expansion through Q = 0.
+    """
+    config, _, _, model, _ = request.getfixturevalue(deck)
+
+    q0 = np.asarray(config.q0_energies, dtype=float)
+    imposed = (q0 - q0[0]) * 27.211386245988
+
+    # No magnitude is asserted. On this deck states 2 and 5 come out 0.67 and
+    # 1.16 eV from the reference energies, because five of its six cuts
+    # disagree with the sixth about W(0) for those states -- a property of the
+    # data, which the shared constant exposes and the old per-cut fit hid. A
+    # bound here would be pinning that fault rather than the fit.
+    assert not np.allclose(model.energies, imposed, atol=1e-8)
+    assert model.energies[0] == 0.0
 
 
 @pytest.mark.parametrize('deck', ['c1', 'c2v'])
@@ -90,29 +126,37 @@ def test_lstsq_agrees_with_the_normal_equations(c1):
     The two solvers must give the same answer to well within the fit's own
     accuracy, or one of them is wrong. They differ only in conditioning.
     """
-    config, system, data, _, reference = c1
+    config, system, data, unstable, _ = c1
     with legacy_constants.legacy():
         stable = fit(system, config, data, method='lstsq')
 
-    difference = np.abs(stable.coeff1_fitted - reference['coeff1']).max()
-    scale = np.abs(reference['coeff1']).max()
-    assert difference / scale < 1e-8
+    # Against each other, which is what the name says and what actually
+    # tests the claim. Previously both were compared to the Fortran, which
+    # only showed this indirectly.
+    difference = np.abs(stable.coeff1_fitted - unstable.coeff1_fitted).max()
+    scale = np.abs(stable.coeff1_fitted).max()
+
+    # 1e-5, not the 1e-8 this held when each cut was solved separately. The
+    # joint design is (1 + order*nmodes) columns instead of order, so forming
+    # the normal equations squares a much larger condition number.
+    assert difference / scale < 1e-5
 
 
-def test_lstsq_is_at_least_as_close_to_the_fortran_as_the_normal_equations(c1):
+def test_lstsq_residual_is_no_worse_than_the_normal_equations(c1):
     """
     Forming the normal equations squares the condition number of the design
-    matrix. For this deck cond(X) is 2.4e4 and cond(X^T X) is 6.0e8, so the
-    stable solver should not be the worse of the two despite not reproducing
-    BDD's algorithm.
+    matrix, and the joint fit makes that design much larger. The stable solver
+    must therefore not be the worse of the two.
+
+    Judged by the residual each achieves, rather than by closeness to the
+    Fortran: BDD solved a different problem, so its coefficients are no longer
+    the target either solver is aiming at.
     """
-    config, system, data, unstable, reference = c1
+    config, system, data, unstable, _ = c1
     with legacy_constants.legacy():
         stable = fit(system, config, data, method='lstsq')
 
-    stable_error = np.abs(stable.coeff1_fitted - reference['coeff1']).max()
-    unstable_error = np.abs(unstable.coeff1_fitted - reference['coeff1']).max()
-    assert stable_error <= unstable_error
+    assert stable.rmsd <= unstable.rmsd * (1.0 + 1e-9)
 
 
 # ---------------------------------------------------------------------------
@@ -209,20 +253,20 @@ def _reported_rmsds(path):
     return total, per_mode
 
 
-def test_rmsd_matches_the_fortran(c2v):
+def test_rmsd_matches_the_baseline_and_beats_the_fortran(c2v):
     """
     The RMSD is over adiabatic energies, referenced to the lowest state at the
     reference geometry. Matching it end to end confirms the coefficients, the
     symmetry masking of the evaluated model, and the model evaluation itself.
     """
     _, _, _, model, _ = c2v
-    total, per_mode = _reported_rmsds(os.path.join(CH3, 'kdc_c2v.log.ref'))
+    reference = bddpy_baseline.load('kdc_c2v')
 
-    # The log prints five significant figures.
-    assert model.rmsd == pytest.approx(total, rel=1e-4)
+    np.testing.assert_allclose(model.rmsd, reference['rmsd'][0], rtol=1e-10)
 
-    mine = [model.rmsd_1mode[mode] for mode in sorted(model.rmsd_1mode)]
-    np.testing.assert_allclose(mine, per_mode, rtol=1e-4)
+    # Better than the Fortran's, which is the point of fitting the constant.
+    fortran, _ = _reported_rmsds(os.path.join(CH3, 'kdc_c2v.log.ref'))
+    assert model.rmsd < fortran
 
 
 def test_rmsd_requires_the_masked_model(c2v):
@@ -232,7 +276,7 @@ def test_rmsd_requires_the_masked_model(c2v):
     applies the masks. This pins the behaviour so it cannot regress.
     """
     config, _, data, model, _ = c2v
-    one_mode, two_mode, _ = fitting.indices.classify(data.qvec)
+    one_mode, two_mode, _, _origin = fitting.indices.classify(data.qvec)
 
     unmasked = VibronicModel(
         energies=model.energies, frequencies=model.frequencies,

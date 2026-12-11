@@ -55,7 +55,8 @@ def cut_coordinates(model, mode, second=None, span=7.0, npoints=1000):
     return values, qvec
 
 
-def ab_initio_points(data, model, mode, second=None, threshold=None):
+def ab_initio_points(data, model, mode, second=None, threshold=None,
+                     representation='adiabatic'):
     """
     The ab initio points lying on a given cut.
 
@@ -68,13 +69,25 @@ def ab_initio_points(data, model, mode, second=None, threshold=None):
     threshold : float, optional
         Displacement threshold. Defaults to
         :attr:`bddpy.tolerances.Thresholds.mode_displacement`.
+    representation : str, optional
+        ``'adiabatic'`` for the eigenvalues of the ab initio diabatic matrix,
+        ``'diabatic'`` for its diagonal.
 
     Returns
     -------
     values : numpy.ndarray, shape (npoints,)
         The scan coordinate at each point, sorted.
-    adiabatic : numpy.ndarray, shape (npoints, nsta)
-        Adiabatic energies in eV, referenced as the model is.
+    energies : numpy.ndarray, shape (npoints, nsta)
+        In eV, referenced as the model is, in the requested representation.
+
+    Notes
+    -----
+    The representation must match whatever the curves are drawn in. These
+    plots exist to judge a fit, and that only means something if the points
+    are the quantity the fit saw: overlaying adiabatic points on diabatic
+    curves shows the diabatic-adiabatic difference, not the fit error. Where
+    the coupling is strong the two differ by an eV and the fit looks broken
+    when it is not.
     """
     from bddpy import constants
 
@@ -96,7 +109,16 @@ def ab_initio_points(data, model, mode, second=None, threshold=None):
     else:
         values = np.sqrt(2.0) * data.qvec[mode, selected]
 
-    energies = np.linalg.eigvalsh(data.diabpot[:, :, selected].transpose(2, 0, 1))
+    block = data.diabpot[:, :, selected].transpose(2, 0, 1)
+
+    if representation == 'diabatic':
+        energies = np.diagonal(block, axis1=1, axis2=2)
+    elif representation == 'adiabatic':
+        energies = np.linalg.eigvalsh(block)
+    else:
+        raise ValueError(
+            f'unknown representation {representation!r}; expected '
+            f'"adiabatic" or "diabatic"')
 
     reference = (model.config.q0_energies[0] if model.config is not None
                  else energies.min())
@@ -156,7 +178,8 @@ def plot_cut(model, mode, second=None, data=None, states=None,
                   label=f'state {state + 1}')
 
     if data is not None:
-        points, energies = ab_initio_points(data, model, mode, second)
+        points, energies = ab_initio_points(data, model, mode, second,
+                                            representation=representation)
         if len(points):
             for state in states:
                 axis.plot(points, energies[:, state], 'o', ms=3.0,

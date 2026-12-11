@@ -45,8 +45,8 @@ def c2v():
 
 
 @pytest.mark.parametrize('deck,reference', [
-    ('c1', 'kdc.op.ref'),
-    ('c2v', 'kdc_c2v.op.ref'),
+    ('c1', 'kdc.op.bddpy.ref'),
+    ('c2v', 'kdc_c2v.op.bddpy.ref'),
 ])
 def test_operator_file_is_byte_identical(deck, reference, request, tmp_path):
     _, _, _, model = request.getfixturevalue(deck)
@@ -152,19 +152,23 @@ def _fortran_effective_frequencies(path):
     return values
 
 
-def test_effective_frequencies_match_the_fortran(c2v):
+def test_effective_frequencies_match_the_baseline(c2v):
+    """
+    Effective frequencies come from the fitted second-order coefficients, so
+    they moved with the constant term and are pinned against BDDpy's own
+    baseline rather than the Fortran log.
+    """
+    from tests import bddpy_baseline
+
     _, _, _, model = c2v
     derived = analysis.analyse(model)
+    reference = bddpy_baseline.load('kdc_c2v')
 
-    reference = _fortran_effective_frequencies(
-        os.path.join(CH3, 'kdc_c2v.log.ref'))
-    assert len(reference) == model.nmodes * model.nsta
-
-    for (mode, state), (value, imaginary) in reference.items():
-        # The log prints four decimals.
-        assert derived.effective_frequencies[mode, state] == \
-            pytest.approx(value, abs=5e-5), (mode, state)
-        assert bool(derived.imaginary[mode, state]) == imaginary, (mode, state)
+    np.testing.assert_allclose(derived.effective_frequencies,
+                               reference['effective_frequencies'],
+                               rtol=1e-10, atol=1e-12)
+    np.testing.assert_array_equal(np.asarray(derived.imaginary),
+                                  reference['imaginary'])
 
 
 def test_imaginary_frequencies_are_detected(c2v):
@@ -278,7 +282,7 @@ def test_multiqd_file_is_byte_identical(c2v, tmp_path):
     with legacy_constants.legacy():
         multiqd.write(model, str(written))
 
-    expected = open(os.path.join(CH3, 'kdc_c2v.sop.ref')).read()
+    expected = open(os.path.join(CH3, 'kdc_c2v.sop.bddpy.ref')).read()
     assert written.read_text() == expected
 
 
@@ -295,7 +299,7 @@ def test_multiqd_reduced_state_set_is_byte_identical(c2v, tmp_path):
     with legacy_constants.legacy():
         multiqd.write(model, str(written), states=[1, 2, 4])
 
-    expected = open(os.path.join(CH3, 'kdc_c2v_opstates.sop.ref')).read()
+    expected = open(os.path.join(CH3, 'kdc_c2v_opstates.sop.bddpy.ref')).read()
     assert written.read_text() == expected
 
 

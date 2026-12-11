@@ -77,21 +77,31 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
             _transform.block_diagonalise(
                 data, config.blocks, algorithm=config.blockdiag_algorithm)
 
-    one_mode, two_mode, unused = _indices.classify(data.qvec)
+    one_mode, two_mode, unused, origin = _indices.classify(data.qvec)
 
     coeff1 = np.zeros((nmodes, nsta, nsta, order))
     coeff2 = np.zeros((nmodes, nmodes, nsta, nsta))
     rank_deficient = []
+    constrained = []
+    bound_failed = []
 
-    fit_one_mode(coeff1, data, one_mode, q0, q0_off, order,
-                 weight=config.weight, method=method,
-                 rank_deficient=rank_deficient)
+    # The constants come back fitted; q0 only centred the solve. Everything
+    # downstream references the fitted values, so the two-mode residuals and
+    # the model energies are consistent with the one-mode fit rather than
+    # with the reference geometry.
+    const, const_off = fit_one_mode(coeff1, data, one_mode, q0, q0_off, order,
+                                    origin=origin, weight=config.weight,
+                                    method=method,
+                                    rank_deficient=rank_deficient,
+                                    constrain_bound=config.constrain_bound,
+                                    constrained=constrained,
+                                    bound_failed=bound_failed)
 
     # Bilinear terms are fitted to the residual left by the one-mode
     # expansions, so this must follow the one-mode fits. Coefficients are
     # still in Hartree at this point.
     symmetry_masks = _build_masks(system, config, order)
-    fit_two_mode(coeff2, coeff1, data, two_mode, q0, q0_off, order,
+    fit_two_mode(coeff2, coeff1, data, two_mode, const, const_off, order,
                  mask=symmetry_masks.coeff2 if symmetry_masks else None,
                  method=bilinear_method)
 
@@ -120,7 +130,9 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
             baseline[mode] = system.frequencies[mode]
         coeff1[:, diagonal, diagonal, 1] -= baseline[:, None]
 
-    energies = (q0 - q0[0]) * hartree_to_ev
+    # Vertical excitation energies are now an output of the fit: the value of
+    # the fitted function at Q = 0, not the reference geometry's energies.
+    energies = (const - const[0]) * hartree_to_ev
 
     # Every matrix element is fitted, including those symmetry forbids, so that
     # a large forbidden value can be reported as the diagnostic it is. The
@@ -141,7 +153,7 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
         frequencies=system.frequencies,
         coeff1=coeff1,
         coeff2=coeff2,
-        energies_off=q0_off * hartree_to_ev,
+        energies_off=const_off * hartree_to_ev,
         masks=symmetry_masks,
         system=system,
         config=config,
@@ -171,6 +183,8 @@ def fit(system, config, data, method='lstsq', bilinear_method='exact'):
         model.reexpand_diagnostics = _reexpand.diagnostics(
             model, before, config.reexpand, centre)
     model.rank_deficient = rank_deficient
+    model.bound_constrained = constrained
+    model.bound_failed = sorted(set(bound_failed))
     model.unused_points = unused
     model.blockdiag_transformations = blockdiag_transformations
     model.blockdiag_breakdowns = blockdiag_breakdowns
@@ -200,14 +214,54 @@ def _build_masks(system, config, order):
                         offdiag_order=config.offdiag_order)
 
 
-def fit_one_mode(coeff1, data, one_mode, q0, q0_off, order,
-                 weight=None, method='lstsq', rank_deficient=None):
-    """
-    Fit the one-mode Taylor expansions.
+# Curvature target and multiplier ladder for the boundedness constraint.
+# The target must be strictly positive: aiming at zero curvature converges
+# to it from below and leaves the cut fractionally unbound.
+_BOUND_EPS     = 1.0e-3
+_BOUND_LAMBDA  = (1.0e0, 1.0e1, 1.0e2, 1.0e3, 1.0e4)
 
-    Each diabatic matrix element is fitted independently along each cut, to a
-    polynomial with no constant term: the reference value is subtracted first,
-    so the expansion vanishes at the reference geometry by construction.
+
+def _curvature_row(width, offset, order, edge):
+    """Row reading V''(edge) off a joint coefficient vector.
+
+    V'' is linear in the same coefficients the fit solves for, so a curvature
+    condition is just another row of the design matrix -- which is what makes
+    this constraint cost one extra solve rather than a different solver.
+    """
+    row = np.zeros(width)
+    for n in range(2, order + 1):
+        row[offset + n - 1] = n * (n - 1) * edge ** (n - 2)
+    return row
+
+
+def _curvature(coefficients, offset, order, edge):
+    """V''(edge) from a joint coefficient vector."""
+    return sum(n * (n - 1) * coefficients[offset + n - 1] * edge ** (n - 2)
+               for n in range(2, order + 1))
+
+
+def fit_one_mode(coeff1, data, one_mode, q0, q0_off, order, origin=None,
+                 weight=None, method='lstsq', rank_deficient=None,
+                 constrain_bound=False, constrained=None,
+                 bound_failed=None):
+    """
+    Fit the one-mode Taylor expansions and the constant term.
+
+    Each diabatic matrix element is fitted to
+
+        W_ij(Q) = c0_ij + sum_m f_m(Q_m),   f_m(0) = 0
+
+    in one least-squares solve over every one-mode point at once. The constant
+    is a single parameter shared by all the cuts, so all of them are needed to
+    determine it -- fitting each cut separately would give a different c0 per
+    mode for the same matrix element.
+
+    The constant is fitted rather than imposed. ``q0`` is used only to centre
+    the data, which keeps the solve well conditioned when the absolute
+    energies are large, and is added back before returning; it does not
+    constrain the result. The expansion is therefore free to miss the
+    reference geometry, and the vertical excitation energies are outputs --
+    the value of the fitted function at Q = 0 -- rather than inputs.
 
     Coefficients are stored scaled by ``n!``, matching BDD's convention, and
     remain in Hartree.
@@ -220,10 +274,14 @@ def fit_one_mode(coeff1, data, one_mode, q0, q0_off, order,
     one_mode : dict
         Mode index to point indices, from :func:`bddpy.fitting.indices.classify`.
     q0 : numpy.ndarray, shape (nsta,)
-        Reference energies in Hartree.
+        Reference energies in Hartree, used to centre the fit.
     q0_off : numpy.ndarray, shape (nsta, nsta)
-        Off-diagonal reference constants in Hartree.
+        Off-diagonal reference constants in Hartree, likewise.
     order : int
+    origin : array_like, optional
+        Indices of points at Q = 0. They carry no mode dependence, so they
+        enter the design through the constant column alone, and bear directly
+        on c0.
     weight : float, optional
         Exponential weighting factor. Applied only to diagonal elements, as in
         BDD: an off-diagonal element has no meaningful minimum to weight
@@ -231,31 +289,168 @@ def fit_one_mode(coeff1, data, one_mode, q0, q0_off, order,
     method : str, optional
     rank_deficient : list, optional
         Appended to with a record of any fit that needed a pseudo-inverse.
+    constrain_bound : bool, optional
+        Push any diagonal expansion whose curvature is negative at the edge of
+        its sampled range back to a small positive curvature. Soft: it makes
+        turnover expensive rather than impossible, so the multiplier is
+        escalated until the condition holds or the ladder runs out.
+    constrained : list, optional
+        Appended to with ``(mode, state, lambda)`` for each expansion the
+        constraint actually altered.
+    bound_failed : list, optional
+        Appended to with ``(mode, state)`` for each expansion still turning
+        over after the multiplier ladder was exhausted. The constraint is
+        soft, so this is possible and has to be reported rather than assumed
+        away.
+
+    Returns
+    -------
+    const : numpy.ndarray, shape (nsta,)
+        Fitted diagonal constants, in Hartree. These are the vertical
+        excitation energies, and they are outputs of the fit.
+    const_off : numpy.ndarray, shape (nsta, nsta)
+        Off-diagonal constants, in Hartree. Passed through from ``q0_off``
+        rather than fitted -- see the note in the body.
     """
     nsta = coeff1.shape[1]
     factorials = np.array([math.factorial(n) for n in range(1, order + 1)])
 
-    for mode, points in sorted(one_mode.items()):
-        coordinates = data.qvec[mode, points]
-        design = normaleq.polynomial_design(coordinates, order)
+    modes  = sorted(one_mode)
+    origin = np.zeros(0, dtype=int) if origin is None \
+        else np.asarray(origin, dtype=int)
 
-        for first in range(nsta):
-            for second in range(first, nsta):
-                values = data.diabpot[first, second, points].copy()
-                values -= q0[first] if first == second else q0_off[first, second]
+    # One row per point, one column for the constant and then `order` columns
+    # per mode. A point on cut m has entries only in the constant column and
+    # m's block, so the blocks are coupled solely through the constant --
+    # which is the whole reason for solving them together.
+    points = np.concatenate([origin]
+                            + [np.asarray(one_mode[m]) for m in modes]) \
+        if (len(origin) or modes) else np.zeros(0, dtype=int)
 
-                factor = weight if (weight and first == second) else 0.0
-                weights = normaleq.weights(values, factor)
+    if not len(points):
+        return np.asarray(q0, dtype=float).copy(), \
+               np.asarray(q0_off, dtype=float).copy()
 
-                result = normaleq.solve(design, values, weight=weights,
-                                        method=method)
-                if result.rank_deficient and rank_deficient is not None:
+    design = np.zeros((len(points), 1 + order * len(modes)))
+    design[:, 0] = 1.0
+
+    at = len(origin)
+    for index, mode in enumerate(modes):
+        rows = slice(at, at + len(one_mode[mode]))
+        column = 1 + index * order
+        design[rows, column:column + order] = normaleq.polynomial_design(
+            data.qvec[mode, points[rows]], order)
+        at += len(one_mode[mode])
+
+    const     = np.zeros(nsta)
+    const_off = np.zeros((nsta, nsta))
+
+    for first in range(nsta):
+        for second in range(first, nsta):
+            diagonal = first == second
+            reference = q0[first] if diagonal else q0_off[first, second]
+
+            values = data.diabpot[first, second, points] - reference
+
+            factor  = weight if (weight and diagonal) else 0.0
+            weights = normaleq.weights(values, factor)
+
+            # Only the diagonal carries a fitted constant. The diabatic basis
+            # is defined to coincide with the adiabatic one at the origin, so
+            # W_ij(0) = 0 for i != j is a property of the diabatisation, not a
+            # parameter -- fitting it would let the model contradict the
+            # construction of its own data.
+            columns = design if diagonal else design[:, 1:]
+
+            result = normaleq.solve(columns, values, weight=weights,
+                                    method=method)
+
+            # A joint solve fails as a whole, so there is no single mode to
+            # name; record every mode that took part.
+            if result.rank_deficient and rank_deficient is not None:
+                for mode in modes:
                     rank_deficient.append((mode, first, second))
 
-                scaled = result.coefficients * factorials
+            # Boundedness, for the diagonal only: an off-diagonal element
+            # has no curvature that means anything on its own.
+            if diagonal and constrain_bound:
+                result = _enforce_bound(design, values, weights, result,
+                                        modes, one_mode, data, order,
+                                        method, first, constrained,
+                                        bound_failed)
+
+            if diagonal:
+                const[first] = reference + result.coefficients[0]
+                offset = 1
+            else:
+                const_off[first, second] = reference
+                const_off[second, first] = reference
+                offset = 0
+
+            for index, mode in enumerate(modes):
+                column = offset + index * order
+                scaled = result.coefficients[column:column + order] \
+                    * factorials
                 coeff1[mode, first, second, :] = scaled
                 coeff1[mode, second, first, :] = scaled
 
+    return const, const_off
+
+
+
+def _enforce_bound(design, values, weights, result, modes, one_mode, data,
+                   order, method, state, constrained, bound_failed=None):
+    """Re-solve with curvature penalties until no cut turns over at its edge.
+
+    Each offending edge contributes one row asking for V'' = _BOUND_EPS there,
+    scaled by a multiplier that is escalated until the condition holds. The
+    rows are added for every offending edge at once and the whole element is
+    re-solved, because the cuts share a constant and so are not independent.
+
+    Returns the constrained result, or the original if nothing was violated or
+    the ladder was exhausted.
+    """
+    edges = []
+    for index, mode in enumerate(modes):
+        offset = 1 + index * order
+        span = float(np.abs(data.qvec[mode, np.asarray(one_mode[mode])]).max())
+        if span <= 0.:
+            continue
+        for edge in (span, -span):
+            if _curvature(result.coefficients, offset, order, edge) < 0.:
+                edges.append((index, mode, offset, edge))
+
+    if not edges:
+        return result
+
+    width = design.shape[1]
+    for multiplier in _BOUND_LAMBDA:
+        rows = [multiplier * _curvature_row(width, offset, order, edge)
+                for _, _, offset, edge in edges]
+        targets = np.full(len(rows), multiplier * _BOUND_EPS)
+
+        # the penalty rows carry their own scale, so they are appended after
+        # the data rows have been weighted rather than being weighted too
+        scaled = design * weights[:, None]
+        trial = normaleq.solve(np.vstack([scaled] + rows),
+                               np.concatenate([values * weights, targets]),
+                               method=method)
+
+        if all(_curvature(trial.coefficients, offset, order, edge) > 0.
+               for _, _, offset, edge in edges):
+            if constrained is not None:
+                for _, mode, _, _ in edges:
+                    constrained.append((mode, state, multiplier))
+            return trial
+
+    # Ladder exhausted: the penalty could not overcome the data. Report it
+    # rather than returning something half-constrained -- the flag is named
+    # for an outcome it cannot always deliver.
+    if bound_failed is not None:
+        for _, mode, _, _ in edges:
+            bound_failed.append((mode, state))
+
+    return result
 
 def fit_one_mode_dipole(data, one_mode, order, method='lstsq'):
     """

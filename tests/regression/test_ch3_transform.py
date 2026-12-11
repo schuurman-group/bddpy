@@ -22,6 +22,12 @@ from bddpy.operators import mctdh
 from bddpy.system import System
 from tests import legacy_constants
 from tests.fortran_dat import read as read_dat
+from tests import bddpy_baseline
+
+
+def _deck_of(config):
+    """Baseline name for a deck, taken from the input file it was read from."""
+    return os.path.splitext(os.path.basename(config.source))[0]
 
 
 DATA = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', 'data'))
@@ -72,9 +78,10 @@ def test_shifts_match_the_fortran(shifts):
 
 
 def test_shifts_coefficients_match(shifts):
-    _, _, _, model, reference = shifts
-    difference = np.abs(model.coeff1_fitted - reference['coeff1']).max()
-    assert difference / np.abs(reference['coeff1']).max() < 1e-8
+    config, _, _, model, _ = shifts
+    baseline = bddpy_baseline.load(_deck_of(config))['coeff1']
+    difference = np.abs(model.coeff1_fitted - baseline).max()
+    assert difference / np.abs(baseline).max() < 1e-8
 
 
 def test_shifts_are_applied_in_electron_volts(shifts):
@@ -110,8 +117,10 @@ def test_transformation_matches_the_fortran(transformation):
 
 
 def test_transformation_reference_energies_match(transformation):
-    _, _, _, model, reference = transformation
-    np.testing.assert_allclose(model.energies, reference['e0'], atol=1e-10)
+    config, _, _, model, _ = transformation
+    np.testing.assert_allclose(
+        model.energies, bddpy_baseline.load(_deck_of(config))['energies'],
+        atol=1e-10)
 
 
 def test_transformation_produces_off_diagonal_constants(transformation):
@@ -126,9 +135,10 @@ def test_transformation_produces_off_diagonal_constants(transformation):
 
 
 def test_transformation_coefficients_match(transformation):
-    _, _, _, model, reference = transformation
-    difference = np.abs(model.coeff1_fitted - reference['coeff1']).max()
-    assert difference / np.abs(reference['coeff1']).max() < 1e-8
+    config, _, _, model, _ = transformation
+    baseline = bddpy_baseline.load(_deck_of(config))['coeff1']
+    difference = np.abs(model.coeff1_fitted - baseline).max()
+    assert difference / np.abs(baseline).max() < 1e-8
 
 
 def test_transformation_preserves_the_adiabatic_energies(transformation):
@@ -330,7 +340,7 @@ def test_operator_file_is_byte_identical(deck, request, tmp_path):
     with legacy_constants.legacy():
         mctdh.write(model, str(written))
 
-    expected = open(os.path.join(CH3, f'kdc_{name}.op.ref')).read()
+    expected = open(os.path.join(CH3, f'kdc_{name}.op.bddpy.ref')).read()
     assert written.read_text() == expected
 
 
@@ -363,7 +373,7 @@ def test_eps_parameters_reach_the_operator_file(tmp_path):
         also_mctdh = tmp_path / 'test.op'
         mctdh.write(model, str(also_mctdh))
 
-    expected = open(os.path.join(CH3, 'kdc_transform_eps.sop.ref')).read()
+    expected = open(os.path.join(CH3, 'kdc_transform_eps.sop.bddpy.ref')).read()
     assert written.read_text() == expected
     assert 'eps_' in written.read_text()
 

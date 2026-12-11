@@ -49,18 +49,64 @@ def unexpanded(case):
         return fit(system, plain, data, method='normal_equations')
 
 
+def _fortran_fit(case, unexpanded, masked):
+    """
+    BDD's own fit of this data, before re-expansion, as a VibronicModel.
+
+    BDDpy fits the constant term where BDD imposes it, so BDDpy's coefficients
+    -- and the minimum they place -- no longer match BDD's. To keep checking
+    the re-expansion machinery against the Fortran, it is fed BDD's fit
+    instead. kdc_c2v is this deck without ``$reexpand``, so its reference holds
+    exactly the coefficients BDD re-expanded.
+
+    ``masked`` zeroes the symmetry-forbidden coefficients, as BDD does when it
+    evaluates the model (but not when it applies the Taylor shift).
+    """
+    config, system, _, _, _ = case
+    before = read_dat(os.path.join(CH3, 'kdc_c2v.dat.ref'))
+
+    coeff1 = np.array(before['coeff1'], dtype=float)
+    coeff2 = np.array(before['coeff2'], dtype=float)
+    if masked:
+        coeff1[np.asarray(before['coeff1_mask']) == 0] = 0.0
+        coeff2[np.asarray(before['coeff2_mask']) == 0] = 0.0
+
+    return VibronicModel(
+        energies=np.array(before['e0'], dtype=float),
+        frequencies=unexpanded.frequencies,
+        coeff1=coeff1, coeff2=coeff2,
+        energies_off=np.array(before['e0_off'], dtype=float),
+        masks=unexpanded.masks, system=system, config=config)
+
+
 # ---------------------------------------------------------------------------
 # The expansion centre
 # ---------------------------------------------------------------------------
 
 
-def test_minimum_matches_the_fortran(case):
+def test_minimiser_matches_the_fortran(case, unexpanded):
     """
+    Given BDD's fit, the minimiser finds BDD's minimum.
+
     Located by SciPy's BFGS rather than BDD's hand-rolled one, so agreement is
     to the convergence tolerance rather than to machine precision.
     """
-    _, _, _, model, reference = case
-    np.testing.assert_allclose(model.qmin, reference['qmin_re'], atol=1e-6)
+    reference = case[4]
+    with legacy_constants.legacy():
+        qmin, _ = reexpand.find_minimum(
+            _fortran_fit(case, unexpanded, masked=True), 1)
+    np.testing.assert_allclose(qmin, reference['qmin_re'], atol=1e-6)
+
+
+def test_minimum_is_that_of_the_fitted_surface(case, unexpanded):
+    """
+    BDDpy's own minimum is the minimum of BDDpy's own fit. It is not BDD's:
+    the fitted constant term moves it by a few 1e-3.
+    """
+    _, _, _, model, _ = case
+    with legacy_constants.legacy():
+        qmin, _ = reexpand.find_minimum(unexpanded, 1)
+    np.testing.assert_allclose(model.qmin, qmin, atol=1e-10)
 
 
 def test_minimum_lies_along_totally_symmetric_modes_only(case):
@@ -132,21 +178,17 @@ def test_off_diagonal_constants_appear(case):
 def test_taylor_shift_machinery_matches_the_fortran(case, unexpanded):
     """
     Validates the shift arithmetic itself, by feeding it the same input BDD
-    uses: the *unmasked* coefficient array.
+    uses: BDD's own *unmasked* coefficient array.
 
     BDDpy's own re-expansion deliberately differs -- see
     test_reexpansion_uses_the_model_not_the_raw_fit -- so this is the only way
     to compare the shift formula directly.
     """
-    config, system, _, _, reference = case
+    reference = case[4]
 
-    raw = VibronicModel(
-        energies=unexpanded.energies.copy(),
-        frequencies=unexpanded.frequencies,
-        coeff1=unexpanded.coeff1_fitted.copy(),
-        coeff2=unexpanded.coeff2_fitted.copy(),
-        energies_off=unexpanded.energies_off.copy(),
-        masks=unexpanded.masks, system=system, config=config)
+    # BDD's fit rather than BDDpy's: the two no longer agree, so only BDD's
+    # own coefficients make the shift output comparable to the Fortran's.
+    raw = _fortran_fit(case, unexpanded, masked=False)
 
     reexpand.reexpand(raw, state=1, qmin=reference['qmin_re'])
 
@@ -156,29 +198,42 @@ def test_taylor_shift_machinery_matches_the_fortran(case, unexpanded):
                                atol=1e-10)
 
 
-def test_reexpansion_uses_the_model_not_the_raw_fit(case, reference=None):
+def test_reexpansion_does_not_mix_forbidden_into_allowed(case, unexpanded):
     """
-    A deliberate divergence from BDD.
+    BDDpy re-expands the masked model; BDD re-expands the raw array, forbidden
+    values included, and masks only at evaluation. The two agree on every
+    allowed coefficient, and this test pins that.
 
-    The Taylor shift mixes orders within a mode -- the new order-k coefficient
-    draws on every order n >= k -- so re-expanding an array that still contains
-    symmetry-forbidden values lets them contaminate allowed ones. BDD does
-    exactly that, because it keeps the forbidden values in coeff1 and masks
-    only at evaluation time. On this case the contamination reaches 1.9e-3 eV,
-    nearly four times the 5e-4 eV operator print threshold, so it does reach
-    the operator file.
+    They agree because the Taylor shift mixes orders only within a single
+    matrix element along a single mode, and the minimum of a non-degenerate
+    state lies along totally symmetric modes only. Along such a mode every
+    element is either allowed at all orders or forbidden at all orders, so a
+    forbidden value can only ever shift into another forbidden slot.
 
-    BDDpy re-expands the model, in which forbidden coefficients are already
-    zero.
+    (An earlier version of this test claimed 1.9e-3 eV of contamination. That
+    figure was the largest forbidden coefficient itself, which BDD's array
+    keeps and BDDpy's zeroes -- not leakage into allowed terms.)
     """
-    _, _, _, model, ref = case
+    config, system, _, model, _ = case
 
-    difference = np.abs(model.coeff1 - ref['coeff1']).max()
-    assert difference > 1e-4, (
-        'BDDpy now agrees with the Fortran here, which means it has started '
-        'propagating symmetry-forbidden coefficients through the Taylor shift')
+    # BDD's procedure applied to BDDpy's fit: shift the raw array, forbidden
+    # values and all, to the same minimum.
+    raw = VibronicModel(
+        energies=unexpanded.energies.copy(),
+        frequencies=unexpanded.frequencies,
+        coeff1=unexpanded.coeff1_fitted.copy(),
+        coeff2=unexpanded.coeff2_fitted.copy(),
+        energies_off=unexpanded.energies_off.copy(),
+        masks=unexpanded.masks, system=system, config=config)
+    reexpand.reexpand(raw, state=1, qmin=model.qmin)
 
-    assert (model.coeff1[~model.masks.coeff1] == 0).all()
+    allowed = model.masks.coeff1
+    assert np.abs(model.coeff1[allowed] - raw.coeff1[allowed]).max() < 1e-12
+
+    # The visible difference: BDDpy's array holds zeros where BDD's holds the
+    # forbidden values, so that is all the raw array should differ by.
+    assert (model.coeff1[~allowed] == 0).all()
+    assert np.abs(raw.coeff1[~allowed]).max() > 1e-4
 
 
 # ---------------------------------------------------------------------------

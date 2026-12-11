@@ -77,9 +77,10 @@ def _point_distribution(model, data):
 
     from bddpy.fitting import indices
 
-    one_mode, two_mode, unused = indices.classify(data.qvec)
+    one_mode, two_mode, unused, origin = indices.classify(data.qvec)
     lines = ['']
-    lines.append(indices.describe(one_mode, two_mode, unused, model.nmodes))
+    lines.append(indices.describe(one_mode, two_mode, unused, model.nmodes,
+                                  origin=origin))
     return lines
 
 

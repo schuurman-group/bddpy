@@ -54,12 +54,33 @@ def save(path, model, data=None, system=None, config=None):
             _save_config(handle.create_group('config'), config)
 
 
+# Arrays this large are worth chunking and deflating; below it the chunk
+# overhead costs more than the compression saves.
+_COMPRESS_ABOVE = 4096
+
+
+def _dataset(group, name, data, **kwargs):
+    """create_dataset, deflating anything big enough to be worth it.
+
+    The bilinear arrays go as nmodes**2 * nsta**2 and are all zero whenever the
+    expansion has no two-mode terms, which on a 72-mode 23-state chain is 44 MB
+    of a 58 MB file. h5py decompresses transparently, so nothing that reads
+    these files needs to know.
+    """
+    array = np.asarray(data)
+    if array.size >= _COMPRESS_ABOVE and 'compression' not in kwargs:
+        kwargs['compression'] = 'gzip'
+        kwargs['compression_opts'] = 4
+        kwargs['shuffle'] = True
+    return group.create_dataset(name, data=data, **kwargs)
+
+
 def _save_model(group, model):
-    group.create_dataset('energies', data=model.energies)
-    group.create_dataset('frequencies', data=model.frequencies)
-    group.create_dataset('coeff1', data=model.coeff1)
-    group.create_dataset('coeff2', data=model.coeff2)
-    group.create_dataset('energies_off', data=model.energies_off)
+    _dataset(group, 'energies', model.energies)
+    _dataset(group, 'frequencies', model.frequencies)
+    _dataset(group, 'coeff1', model.coeff1)
+    _dataset(group, 'coeff2', model.coeff2)
+    _dataset(group, 'energies_off', model.energies_off)
 
     group['energies'].attrs['units'] = 'eV'
     group['frequencies'].attrs['units'] = 'eV'
@@ -75,46 +96,41 @@ def _save_model(group, model):
 
     # The raw fit, before symmetry-forbidden coefficients were zeroed.
     if getattr(model, 'coeff1_fitted', None) is not None:
-        group.create_dataset('coeff1_fitted', data=model.coeff1_fitted)
-        group.create_dataset('coeff2_fitted', data=model.coeff2_fitted)
+        _dataset(group, 'coeff1_fitted', model.coeff1_fitted)
+        _dataset(group, 'coeff2_fitted', model.coeff2_fitted)
         group['coeff1_fitted'].attrs['note'] = (
             'as fitted, including coefficients that symmetry forbids; the '
             'model uses coeff1, in which those are zero')
 
     if model.masks is not None:
         masks = group.create_group('masks')
-        masks.create_dataset('coeff1', data=model.masks.coeff1)
-        masks.create_dataset('coeff2', data=model.masks.coeff2)
-        masks.create_dataset('cut', data=model.masks.cut)
+        _dataset(masks, 'coeff1', model.masks.coeff1)
+        _dataset(masks, 'coeff2', model.masks.coeff2)
+        _dataset(masks, 'cut', model.masks.cut)
         masks.attrs['note'] = 'True where a coefficient is allowed by symmetry'
 
     if model.rmsd_1mode:
         modes = sorted(model.rmsd_1mode)
-        group.create_dataset('rmsd_1mode_modes',
-                             data=np.array(modes, dtype=int))
-        group.create_dataset('rmsd_1mode',
-                             data=np.array([model.rmsd_1mode[m]
+        _dataset(group, 'rmsd_1mode_modes', np.array(modes, dtype=int))
+        _dataset(group, 'rmsd_1mode', np.array([model.rmsd_1mode[m]
                                             for m in modes]))
 
     if model.rmsd_2mode:
         pairs = sorted(model.rmsd_2mode)
-        group.create_dataset('rmsd_2mode_pairs',
-                             data=np.array(pairs, dtype=int))
-        group.create_dataset('rmsd_2mode',
-                             data=np.array([model.rmsd_2mode[p]
+        _dataset(group, 'rmsd_2mode_pairs', np.array(pairs, dtype=int))
+        _dataset(group, 'rmsd_2mode', np.array([model.rmsd_2mode[p]
                                             for p in pairs]))
 
 
 def _save_system(group, system):
-    group.create_dataset('numbers', data=system.numbers)
-    group.create_dataset('coords', data=system.coords)
-    group.create_dataset('masses', data=system.masses)
-    group.create_dataset('frequencies', data=system.frequencies)
-    group.create_dataset('modes', data=system.modes)
-    group.create_dataset('nmcoo', data=system.nmcoo)
-    group.create_dataset('coonm', data=system.coonm)
-    group.create_dataset('labels',
-                         data=np.array(system.labels, dtype='S4'))
+    _dataset(group, 'numbers', system.numbers)
+    _dataset(group, 'coords', system.coords)
+    _dataset(group, 'masses', system.masses)
+    _dataset(group, 'frequencies', system.frequencies)
+    _dataset(group, 'modes', system.modes)
+    _dataset(group, 'nmcoo', system.nmcoo)
+    _dataset(group, 'coonm', system.coonm)
+    _dataset(group, 'labels', np.array(system.labels, dtype='S4'))
 
     group['coords'].attrs['units'] = 'Bohr'
     group['masses'].attrs['units'] = 'u'
@@ -125,45 +141,44 @@ def _save_system(group, system):
         group.attrs['point_group'] = system.frame.group
         group.attrs['detected_point_group'] = system.frame.detected_group
         group.attrs['frame_source'] = system.frame.source
-        group.create_dataset('frame_axes', data=system.frame.axes)
-        group.create_dataset('frame_origin', data=system.frame.origin)
+        _dataset(group, 'frame_axes', system.frame.axes)
+        _dataset(group, 'frame_origin', system.frame.origin)
         group['frame_axes'].attrs['note'] = (
             'rows are the x, y and z basis vectors of the symmetry frame in '
             'the input frame; irrep labels are defined relative to these')
 
     if system.mode_irreps is not None:
-        group.create_dataset('mode_irreps', data=system.mode_irreps)
+        _dataset(group, 'mode_irreps', system.mode_irreps)
         group['mode_irreps'].attrs['encoding'] = (
             'bit-string irrep ids, PySCF IRREP_ID_TABLE convention; the direct '
             'product is a bitwise XOR')
 
 
 def _save_data(group, data):
-    group.create_dataset('qvec', data=data.qvec)
-    group.create_dataset('diabpot', data=data.diabpot)
+    _dataset(group, 'qvec', data.qvec)
+    _dataset(group, 'diabpot', data.diabpot)
     group['diabpot'].attrs['units'] = 'Hartree'
     group['qvec'].attrs['units'] = 'dimensionless normal coordinates'
 
     if data.has_dipoles:
-        group.create_dataset('diabdip', data=data.diabdip)
+        _dataset(group, 'diabdip', data.diabdip)
         group['diabdip'].attrs['units'] = 'atomic units'
 
     if data.origin:
-        group.create_dataset('origin',
-                             data=np.array(data.origin, dtype='S128'))
+        _dataset(group, 'origin', np.array(data.origin, dtype='S128'))
 
 
 def _save_config(group, config):
     group.attrs['order'] = config.order
     group.attrs['operator_format'] = config.operator_format
     group.attrs['blockdiag_algorithm'] = config.blockdiag_algorithm
-    group.create_dataset('q0_energies', data=config.q0_energies)
+    _dataset(group, 'q0_energies', config.q0_energies)
     group['q0_energies'].attrs['units'] = 'Hartree'
 
     if config.point_group:
         group.attrs['requested_point_group'] = config.point_group
     if config.state_irreps is not None:
-        group.create_dataset('state_irreps', data=config.state_irreps)
+        _dataset(group, 'state_irreps', config.state_irreps)
     if config.weight is not None:
         group.attrs['weight'] = config.weight
 

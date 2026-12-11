@@ -85,6 +85,12 @@ class KdcConfig:
     operator_format : str
     operator_states : list of int or None
         States to include in the operator file, one-based. None means all.
+    constrain_bound : bool
+        Re-solve any diagonal one-mode expansion whose curvature is negative
+        at the edge of its sampled range, adding a penalty that pushes the
+        curvature back to a small positive value. Off by default: it trades
+        accuracy on the cut for a potential that does not turn over, and
+        which of those you want depends on what the model is for.
     cartgrad : bool
         Write gradient and non-adiabatic coupling vectors to xyz files.
     label_stem : str
@@ -124,6 +130,7 @@ class KdcConfig:
 
     operator_format: str = 'mctdh'
     operator_states: object = None
+    constrain_bound: bool = False
     cartgrad: bool = False
     label_stem: str = ''
 

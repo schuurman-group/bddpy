@@ -168,7 +168,7 @@ class TestTwoModeRoundTrip:
 
     def test_points_are_classified_as_one_and_two_mode(self, setup):
         _, _, data, _, _ = setup
-        one_mode, two_mode, unused = indices.classify(data.qvec)
+        one_mode, two_mode, unused, _origin = indices.classify(data.qvec)
 
         assert set(one_mode) == {0, 1}
         assert set(two_mode) == {(0, 1)}
@@ -221,32 +221,39 @@ class TestTwoModeRoundTrip:
 
 class TestPointClassification:
 
-    def test_undisplaced_and_over_displaced_points_are_excluded(self):
+    def test_over_displaced_points_are_excluded_and_the_origin_is_kept(self):
+        """
+        A point with more than two modes displaced lies on no cut and is
+        dropped. A point with none displaced is the opposite case -- it lies
+        on every cut, and constrains the constant term they share -- so it is
+        returned separately rather than counted as unused.
+        """
         qvec = np.array([
             [0.0, 1.0, 0.0, 1.0, 1.0],
             [0.0, 0.0, 1.0, 1.0, 1.0],
             [0.0, 0.0, 0.0, 0.0, 1.0],
         ])
-        one_mode, two_mode, unused = indices.classify(qvec)
+        one_mode, two_mode, unused, origin = indices.classify(qvec)
 
         assert set(one_mode) == {0, 1}
         assert set(two_mode) == {(0, 1)}
-        np.testing.assert_array_equal(unused, [0, 4])
+        np.testing.assert_array_equal(unused, [4])
+        np.testing.assert_array_equal(origin, [0])
 
     def test_threshold_is_configurable(self):
         from bddpy import tolerances
 
         qvec = np.array([[1.0], [1e-5]])
-        one_mode, _, _ = indices.classify(qvec)
+        one_mode, _, _, _origin = indices.classify(qvec)
         assert set(one_mode) == {0}
 
         with tolerances.override(mode_displacement=1e-9):
-            _, two_mode, _ = indices.classify(qvec)
+            _, two_mode, _, _origin = indices.classify(qvec)
         assert set(two_mode) == {(0, 1)}
 
     def test_describe_mentions_modes_without_points(self):
         qvec = np.array([[1.0], [0.0], [0.0]])
-        one_mode, two_mode, unused = indices.classify(qvec)
+        one_mode, two_mode, unused, _origin = indices.classify(qvec)
         text = indices.describe(one_mode, two_mode, unused, nmodes=3)
         assert 'modes with no points' in text
 

@@ -31,6 +31,10 @@ def classify(qvec, threshold=None):
         ``(m1, m2)`` with ``m1 < m2`` to an array of point indices.
     unused : numpy.ndarray
         Indices of points belonging to no cut.
+    origin : numpy.ndarray
+        Indices of points at the expansion origin, with no mode displaced.
+        These lie on every cut rather than none, and constrain the constant
+        term shared by all of them, so they are kept apart from ``unused``.
     """
     qvec = np.asarray(qvec, dtype=float)
     if threshold is None:
@@ -53,12 +57,13 @@ def classify(qvec, threshold=None):
                 for mode, points in one_mode.items()}
     two_mode = {pair: np.array(points, dtype=int)
                 for pair, points in two_mode.items()}
-    unused = np.nonzero((count == 0) | (count > 2))[0]
+    origin = np.nonzero(count == 0)[0]
+    unused = np.nonzero(count > 2)[0]
 
-    return one_mode, two_mode, unused
+    return one_mode, two_mode, unused, origin
 
 
-def describe(one_mode, two_mode, unused, nmodes):
+def describe(one_mode, two_mode, unused, nmodes, origin=None):
     """Human-readable summary of the point classification, for the log file."""
     lines = ['Ab initio point distribution:']
 
@@ -78,6 +83,10 @@ def describe(one_mode, two_mode, unused, nmodes):
         for (first, second), points in sorted(two_mode.items()):
             lines.append(f'        modes {first + 1:3d},{second + 1:3d}: '
                          f'{len(points)} points')
+
+    if origin is not None and len(origin):
+        lines.append(f'    origin points : {len(origin)} '
+                     f'(on every cut; constrain the constant term)')
 
     if len(unused):
         lines.append(f'    points on no cut: {len(unused)} (excluded from the fit)')
